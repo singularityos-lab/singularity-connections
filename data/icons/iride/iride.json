@@ -1,0 +1,255 @@
+{
+ "format": 1,
+ "canvas": [
+  236,
+  236
+ ],
+ "box": [
+  0,
+  0,
+  216,
+  208
+ ],
+ "stack": [
+  {
+   "shadow": {
+    "dx": 0,
+    "dy": 5,
+    "blur": 6,
+    "color": "#08331a",
+    "opacity": 0.4,
+    "region": [
+     -20,
+     -20,
+     276,
+     276
+    ]
+   },
+   "stack": [
+    {
+     "layer": "layers/000.svg",
+     "piece": "screen"
+    },
+    {
+     "layer": "layers/001.svg",
+     "piece": "screen"
+    },
+    {
+     "layer": "layers/002.svg",
+     "piece": "screen"
+    },
+    {
+     "layer": "layers/003.svg",
+     "piece": "screen"
+    },
+    {
+     "rim": "M34 30H202A14 14 0 0 1 216 44V148A14 14 0 0 1 202 162H34A14 14 0 0 1 20 148V44A14 14 0 0 1 34 30Z",
+     "light": [
+      20,
+      30,
+      216,
+      162
+     ],
+     "piece": "screen"
+    }
+   ]
+  },
+  {
+   "layer": "layers/004.svg",
+   "piece": "screen"
+  },
+  {
+   "clip": "M38 42H198A6 6 0 0 1 204 48V144A6 6 0 0 1 198 150H38A6 6 0 0 1 32 144V48A6 6 0 0 1 38 42Z",
+   "stack": [
+    {
+     "layer": "layers/005.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/006.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/007.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/008.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/009.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/010.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/011.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/012.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/013.svg",
+     "piece": "window"
+    },
+    {
+     "layer": "layers/014.svg",
+     "piece": "pointer"
+    },
+    {
+     "layer": "layers/015.svg",
+     "piece": "pointer"
+    },
+    {
+     "layer": "layers/016.svg",
+     "piece": "light"
+    }
+   ]
+  },
+  {
+   "layer": "layers/017.svg",
+   "piece": "cable"
+  },
+  {
+   "layer": "layers/018.svg",
+   "piece": "cable"
+  },
+  {
+   "layer": "layers/019.svg",
+   "piece": "cable"
+  },
+  {
+   "layer": "layers/020.svg",
+   "piece": "cable"
+  }
+ ],
+ "motion": [
+  {
+   "piece": "screen",
+   "origin": [
+    118.0,
+    118.0
+   ],
+   "tracks": [
+    {
+     "kind": "opacity",
+     "from": [
+      1
+     ],
+     "at": 660,
+     "duration": 75,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "window",
+   "origin": [
+    156.0,
+    125.0
+   ],
+   "tracks": [
+    {
+     "kind": "scale",
+     "from": [
+      0.12,
+      0.12
+     ],
+     "at": 440,
+     "duration": 220,
+     "ease": "spring"
+    },
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 440,
+     "duration": 50,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "pointer",
+   "origin": [
+    152.0,
+    118.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      23.6,
+      28.32
+     ],
+     "at": 200,
+     "duration": 180,
+     "ease": "out"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      1.35,
+      1.35
+     ],
+     "at": 380,
+     "duration": 40,
+     "ease": "linear"
+    },
+    {
+     "kind": "scale",
+     "from": [
+      0.65,
+      0.65
+     ],
+     "at": 420,
+     "duration": 80,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "light",
+   "origin": [
+    118.0,
+    118.0
+   ],
+   "tracks": [
+    {
+     "kind": "opacity",
+     "from": [
+      0
+     ],
+     "at": 180,
+     "duration": 80,
+     "ease": "linear"
+    }
+   ]
+  },
+  {
+   "piece": "cable",
+   "origin": [
+    118.0,
+    118.0
+   ],
+   "tracks": [
+    {
+     "kind": "translate",
+     "from": [
+      11.8,
+      21.24
+     ],
+     "at": 0,
+     "duration": 190,
+     "ease": "spring"
+    }
+   ]
+  }
+ ]
+}

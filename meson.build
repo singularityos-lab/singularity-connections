@@ -84,6 +84,40 @@ if fs.exists('data/icons/dev.sinty.connections.svg')
   )
 endif
 
+iride = find_program('iride', required: get_option('iride'))
+if iride.found()
+  custom_target('iride-icon',
+    input: 'data/icons/iride/iride.json',
+    output: 'dev.sinty.connections.iride',
+    depend_files: files(
+      'data/icons/iride/layers/000.svg',
+      'data/icons/iride/layers/001.svg',
+      'data/icons/iride/layers/002.svg',
+      'data/icons/iride/layers/003.svg',
+      'data/icons/iride/layers/004.svg',
+      'data/icons/iride/layers/005.svg',
+      'data/icons/iride/layers/006.svg',
+      'data/icons/iride/layers/007.svg',
+      'data/icons/iride/layers/008.svg',
+      'data/icons/iride/layers/009.svg',
+      'data/icons/iride/layers/010.svg',
+      'data/icons/iride/layers/011.svg',
+      'data/icons/iride/layers/012.svg',
+      'data/icons/iride/layers/013.svg',
+      'data/icons/iride/layers/014.svg',
+      'data/icons/iride/layers/015.svg',
+      'data/icons/iride/layers/016.svg',
+      'data/icons/iride/layers/017.svg',
+      'data/icons/iride/layers/018.svg',
+      'data/icons/iride/layers/019.svg',
+      'data/icons/iride/layers/020.svg',
+    ),
+    command: [iride, 'build', meson.current_source_dir() / 'data' / 'icons' / 'iride', '@OUTPUT@'],
+    install: true,
+    install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
+  )
+endif
+
 test_des = executable('des-test', files('tests/des_test.vala'),
   dependencies: [gtk_dep, gee_dep, libsingularity_dep])
 test('des', test_des)

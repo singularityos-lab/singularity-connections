@@ -1,1 +1,3 @@
 option('rdp', type: 'feature', value: 'auto', description: 'Remote Desktop Protocol support through FreeRDP 3')
+option('iride', type: 'feature', value: 'disabled',
+  description: 'Compile the Iride icon next to its SVG')
