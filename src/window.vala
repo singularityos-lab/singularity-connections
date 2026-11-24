@@ -466,6 +466,20 @@ namespace Singularity.Apps.Connections {
             addr.grab_focus ();
         }
 
+        public Variant save_migration () {
+            var d = new VariantDict ();
+            bool live = stack.visible_child_name == "session" && current != null;
+            d.insert_value ("connection", new Variant.string (live ? current.id : ""));
+            return d.end ();
+        }
+
+        public void restore_migration (Variant data) {
+            var d = new VariantDict (data);
+            var id = d.lookup_value ("connection", VariantType.STRING);
+            var c = id != null ? store.find (id.get_string ()) : null;
+            if (c != null) connect_to (c, false);
+        }
+
         public Connection? session_connection () {
             return session != null ? current : null;
         }
@@ -474,7 +488,7 @@ namespace Singularity.Apps.Connections {
             return session != null && session.active;
         }
 
-        public void connect_to (Connection c) {
+        public void connect_to (Connection c, bool touch = true) {
             if (current != c) {
                 pending_password = null;
                 remember_pending = false;
@@ -482,8 +496,10 @@ namespace Singularity.Apps.Connections {
             if (session != null) end_session ();
             session_error = "";
             current = c;
-            c.last_used = new DateTime.now_utc ().to_unix ();
-            store.put (c);
+            if (touch) {
+                c.last_used = new DateTime.now_utc ().to_unix ();
+                store.put (c);
+            }
             show_status (true, _("Connecting to %s").printf (c.title ()), c.address (), false);
             show_page ("session");
             Store.lookup_password.begin (c.id, (o, res) => {

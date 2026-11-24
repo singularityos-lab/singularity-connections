@@ -177,21 +177,41 @@ namespace Singularity.Apps.Connections {
             }
         }
 
-        public void save () {
+        public string to_data (bool pretty = false) {
             var arr = new Json.Array ();
             foreach (var c in items) arr.add_element (c.to_json ());
             var root = new Json.Node (Json.NodeType.ARRAY);
             root.set_array (arr);
             var gen = new Json.Generator ();
-            gen.pretty = true;
+            gen.pretty = pretty;
             gen.set_root (root);
+            return gen.to_data (null);
+        }
+
+        public void save () {
             try {
                 DirUtils.create_with_parents (Path.get_dirname (path), 0700);
-                FileUtils.set_contents (path, gen.to_data (null));
+                FileUtils.set_contents (path, to_data (true));
             } catch (Error e) {
                 warning ("connections: %s", e.message);
             }
             changed ();
+        }
+
+        public void merge (string data) throws Error {
+            var parser = new Json.Parser ();
+            parser.load_from_data (data);
+            var root = parser.get_root ();
+            if (root == null || root.get_node_type () != Json.NodeType.ARRAY) return;
+            bool added = false;
+            foreach (var node in root.get_array ().get_elements ()) {
+                if (node.get_node_type () != Json.NodeType.OBJECT) continue;
+                var c = Connection.from_json (node.get_object ());
+                if (c == null || find (c.id) != null) continue;
+                items.add (c);
+                added = true;
+            }
+            if (added) save ();
         }
 
         public Connection? find (string id) {

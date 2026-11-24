@@ -2,7 +2,7 @@ using Gtk;
 
 namespace Singularity.Apps.Connections {
 
-    public class ConnectionsApp : Singularity.Application {
+    public class ConnectionsApp : Singularity.Application, Singularity.Migration.Migratable {
         public Store store;
         private Singularity.DockMenu dock_menu;
         private bool new_pending;
@@ -120,6 +120,34 @@ namespace Singularity.Apps.Connections {
                 new_pending = false;
                 w.edit_connection (null);
             }
+        }
+
+        public Variant save_model () {
+            var d = new VariantDict ();
+            d.insert_value ("connections", new Variant.string (store.to_data ()));
+            return d.end ();
+        }
+
+        public async void restore_model (Variant model) throws Error {
+            var connections = new VariantDict (model).lookup_value ("connections", VariantType.STRING);
+            if (connections != null) store.merge (connections.get_string ());
+        }
+
+        public string window_kind (Gtk.Window w) {
+            return (w is ConnectionsWindow) ? "connections" : "";
+        }
+
+        public Variant save_window (Gtk.Window w) {
+            return ((ConnectionsWindow) w).save_migration ();
+        }
+
+        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+            if (kind != "connections") return null;
+            var old = get_active_window () as ConnectionsWindow;
+            if (old != null) old.destroy ();
+            var w = new ConnectionsWindow (this, store);
+            w.restore_migration (data);
+            return w;
         }
 
         public void connect_saved (string id) {
