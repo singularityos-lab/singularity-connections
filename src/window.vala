@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 using Singularity.Widgets;
 using Singularity.Remote;
 
@@ -25,7 +25,7 @@ namespace Singularity.Apps.Connections {
             minimum_baseline = natural_baseline = -1;
         }
 
-        protected override void snapshot (Gtk.Snapshot snapshot) {
+        protected override void snapshot (Sit.Snapshot snapshot) {
             if (texture == null) return;
             double w = get_width (), h = get_height ();
             double scale = double.max (w / texture.width, h / texture.height);
@@ -116,7 +116,7 @@ namespace Singularity.Apps.Connections {
         private string last_clipboard = "";
         private bool inhibiting;
 
-        public ConnectionsWindow (Gtk.Application app, Store store) {
+        public ConnectionsWindow (Sit.Application app, Store store) {
             Object (application: app);
             this.store = store;
             title = _("Connections");
@@ -351,7 +351,7 @@ namespace Singularity.Apps.Connections {
         }
 
         private void confirm_delete (Connection c) {
-            var dlg = new ConfirmDialog ((Gtk.Application) application, _("Delete %s?").printf (c.title ()), "user-trash-symbolic",
+            var dlg = new ConfirmDialog ((Sit.Application) application, _("Delete %s?").printf (c.title ()), "user-trash-symbolic",
                 _("The connection and its saved password are removed."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -365,7 +365,7 @@ namespace Singularity.Apps.Connections {
             bool is_new = existing == null;
             var c = is_new ? new Connection () : existing.copy ();
             string protocol = c.protocol;
-            var dlg = new ConfirmDialog ((Gtk.Application) application, is_new ? _("New Connection") : _("Edit Connection"), null, null,
+            var dlg = new ConfirmDialog ((Sit.Application) application, is_new ? _("New Connection") : _("Edit Connection"), null, null,
                 is_new ? _("Connect") : _("Save"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -611,7 +611,7 @@ namespace Singularity.Apps.Connections {
         private void ask_credentials (RemoteSession s, bool want_user, string? reason) {
             var c = current;
             string title = c != null ? _("Sign In to %s").printf (c.title ()) : _("Sign In");
-            var dlg = new ConfirmDialog ((Gtk.Application) application, title, "dialog-password-symbolic",
+            var dlg = new ConfirmDialog ((Sit.Application) application, title, "dialog-password-symbolic",
                 reason ?? (want_user ? _("Enter the user name and password for the remote computer.") : _("Enter the password for the remote computer.")),
                 _("Sign In"), ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
@@ -660,7 +660,7 @@ namespace Singularity.Apps.Connections {
         private void ask_trust (Connection? c, string fingerprint) {
             if (c == null) return;
             bool changed = c.fingerprint != "";
-            var dlg = new ConfirmDialog ((Gtk.Application) application,
+            var dlg = new ConfirmDialog ((Sit.Application) application,
                 changed ? _("The Identity of %s Has Changed").printf (c.title ()) : _("Trust %s?").printf (c.title ()),
                 changed ? "dialog-warning-symbolic" : "security-medium-symbolic",
                 changed ? _("The remote computer shows a different certificate than last time. Only continue if you know why it changed.") : _("This is the first connection to this computer. Check that the fingerprint matches the one shown on the remote computer."),
@@ -846,7 +846,7 @@ namespace Singularity.Apps.Connections {
                 c = ConnectionFile.load (file, store);
             }
             if (c == null) {
-                var dlg = new ConfirmDialog ((Gtk.Application) application, _("Could Not Open"), "dialog-error-symbolic",
+                var dlg = new ConfirmDialog ((Sit.Application) application, _("Could Not Open"), "dialog-error-symbolic",
                     _("%s is not a connection this app understands.").printf (file.get_basename () ?? uri), _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
                 dlg.transient_for = this;
                 dlg.present ();
