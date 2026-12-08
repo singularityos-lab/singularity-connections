@@ -217,7 +217,7 @@ namespace Singularity.Apps.Connections {
             var wp = new WelcomePage ();
             wp.app_icon_name = "dev.sinty.connections";
             wp.title = _("Connections");
-            wp.subtitle = _("See and control a computer over VNC or RDP. Your connections are kept here.");
+            wp.subtitle = _("Control a computer over VNC or RDP.");
             wp.add_action ("computer", _("New Connection"), _("Enter the address of a computer"), () => edit_connection (null));
             wp.add_action ("folder-open", _("Open a Connection File"), _("Use a .rdp or .vnc file"), () => open_file ());
             return wp;
@@ -352,7 +352,7 @@ namespace Singularity.Apps.Connections {
 
         private void confirm_delete (Connection c) {
             var dlg = new ConfirmDialog ((Gtk.Application) application, _("Delete %s?").printf (c.title ()), "user-trash-symbolic",
-                _("The connection and its saved password are removed."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
+                _("Deletes the connection and its saved password."), _("Delete"), ConfirmDialog.ActionStyle.DESTRUCTIVE);
             dlg.transient_for = this;
             dlg.modal = true;
             dlg.response.connect ((r) => {
@@ -426,7 +426,7 @@ namespace Singularity.Apps.Connections {
                 var a = Address.parse (t, protocol);
                 dlg.primary_sensitive = a != null;
                 if (t == "") hint.label = protocol == "vnc" ? _("For example 192.168.1.20, server:1 or vnc://server:5901") : _("For example office-pc, 10.0.0.5 or rdp://server:3389");
-                else if (a == null) hint.label = _("This is not a valid address.");
+                else if (a == null) hint.label = _("Invalid address.");
                 else hint.label = _("Connects to %s on port %d.").printf (a.host, a.port);
             };
             guard = proto.selected.connect ((n) => {
@@ -663,7 +663,7 @@ namespace Singularity.Apps.Connections {
             var dlg = new ConfirmDialog ((Gtk.Application) application,
                 changed ? _("The Identity of %s Has Changed").printf (c.title ()) : _("Trust %s?").printf (c.title ()),
                 changed ? "dialog-warning-symbolic" : "security-medium-symbolic",
-                changed ? _("The remote computer shows a different certificate than last time. Only continue if you know why it changed.") : _("This is the first connection to this computer. Check that the fingerprint matches the one shown on the remote computer."),
+                changed ? _("The remote computer's certificate changed since the last connection. Continue only if you know why.") : _("First connection to this computer. Check that the fingerprint matches the one on the remote computer."),
                 _("Trust and Connect"), changed ? ConfirmDialog.ActionStyle.DESTRUCTIVE : ConfirmDialog.ActionStyle.SUGGESTED);
             dlg.transient_for = this;
             dlg.modal = true;
@@ -791,7 +791,7 @@ namespace Singularity.Apps.Connections {
             string name = current != null ? current.title ().replace ("/", "-") : session.host;
             string path = Path.build_filename (dir, "%s %s.png".printf (name, new DateTime.now_local ().format ("%Y-%m-%d %H-%M-%S")));
             if (session.texture.save_to_png (path)) show_toast (_("Screenshot saved in %s").printf (Path.get_basename (dir)));
-            else show_toast (_("The screenshot could not be saved"));
+            else show_toast (_("Couldn't save the screenshot"));
         }
 
         private void show_toast (string text) {
@@ -847,7 +847,7 @@ namespace Singularity.Apps.Connections {
             }
             if (c == null) {
                 var dlg = new ConfirmDialog ((Gtk.Application) application, _("Could Not Open"), "dialog-error-symbolic",
-                    _("%s is not a connection this app understands.").printf (file.get_basename () ?? uri), _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
+                    _("%s is not a supported connection file.").printf (file.get_basename () ?? uri), _("OK"), ConfirmDialog.ActionStyle.SUGGESTED);
                 dlg.transient_for = this;
                 dlg.present ();
                 return;

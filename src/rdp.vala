@@ -31,7 +31,7 @@ namespace Singularity.Apps.Connections {
             if (client != null) client.set_clipboard_callback (on_clipboard);
             if (client == null || !client.start ()) {
                 client = null;
-                report (new SessionError.FAILED (_("The remote desktop connection could not be started.")));
+                report (new SessionError.FAILED (_("Couldn't start the remote desktop connection.")));
             }
         }
 
@@ -88,14 +88,14 @@ namespace Singularity.Apps.Connections {
             }
             if (kind == RdpBridge.CLOSED_UNTRUSTED) {
                 pending_fingerprint = fp;
-                report (new SessionError.UNTRUSTED (_("The identity of the remote computer could not be verified.")));
+                report (new SessionError.UNTRUSTED (_("Couldn't verify the remote computer's identity.")));
             } else if (kind == RdpBridge.CLOSED_AUTH) {
                 password = "";
                 if (!active) {
-                    credentials_needed (true, _("The user name or password was not accepted."));
+                    credentials_needed (true, _("Wrong user name or password."));
                     return;
                 }
-                report (new SessionError.AUTH_FAILED (_("The user name or password was not accepted.")));
+                report (new SessionError.AUTH_FAILED (_("Wrong user name or password.")));
             } else {
                 report (new SessionError.FAILED (message ?? _("The connection to the remote computer was lost.")));
             }

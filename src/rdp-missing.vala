@@ -9,7 +9,7 @@ namespace Singularity.Apps.Connections {
 
         public override void start () {
             Idle.add (() => {
-                closed (new SessionError.UNSUPPORTED (_("This copy of Connections was built without Remote Desktop support.")));
+                closed (new SessionError.UNSUPPORTED (_("This build of Connections has no Remote Desktop support.")));
                 return Source.REMOVE;
             });
         }
