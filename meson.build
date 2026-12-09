@@ -8,7 +8,7 @@ fs = import('fs')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-connections"', language: 'c')
 subdir('po')
 
-gtk_dep = dependency('gtk4', version: '>= 4.16')
+gtk_dep = dependency('sit-1', version: '>= 4.16')
 gee_dep = dependency('gee-0.8')
 json_dep = dependency('json-glib-1.0')
 secret_dep = dependency('libsecret-1')

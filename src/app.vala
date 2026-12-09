@@ -1,4 +1,4 @@
-using Gtk;
+using Sit;
 
 namespace Singularity.Apps.Connections {
 
@@ -167,15 +167,15 @@ namespace Singularity.Apps.Connections {
             if (connections != null) store.merge (connections.get_string ());
         }
 
-        public string window_kind (Gtk.Window w) {
+        public string window_kind (Sit.Window w) {
             return (w is ConnectionsWindow) ? "connections" : "";
         }
 
-        public Variant save_window (Gtk.Window w) {
+        public Variant save_window (Sit.Window w) {
             return ((ConnectionsWindow) w).save_migration ();
         }
 
-        public async Gtk.Window? rebuild_window (string kind, Variant data) throws Error {
+        public async Sit.Window? rebuild_window (string kind, Variant data) throws Error {
             if (kind != "connections") return null;
             var old = get_active_window () as ConnectionsWindow;
             if (old != null) old.destroy ();
