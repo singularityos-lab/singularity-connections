@@ -157,7 +157,7 @@ namespace Singularity.Apps.Connections {
                 client.send_key (pressed, sc);
                 return;
             }
-            unichar u = Gdk.keyval_to_unicode (keyval);
+            unichar u = Sit.keyval_to_unicode (keyval);
             if (u != 0 && u < 0x10000) client.send_unicode (pressed, (uint16) u);
         }
 
@@ -199,31 +199,31 @@ namespace Singularity.Apps.Connections {
 
         public uint32 scancode_from_keyval (uint keyval) {
             switch (keyval) {
-                case Gdk.Key.Control_L: return 0x1D;
-                case Gdk.Key.Control_R: return 0x11D;
-                case Gdk.Key.Alt_L: return 0x38;
-                case Gdk.Key.Alt_R: return 0x138;
-                case Gdk.Key.Shift_L: return 0x2A;
-                case Gdk.Key.Shift_R: return 0x36;
-                case Gdk.Key.Super_L: return 0x15B;
-                case Gdk.Key.Delete: return 0x153;
-                case Gdk.Key.BackSpace: return 0x0E;
-                case Gdk.Key.Tab: return 0x0F;
-                case Gdk.Key.Escape: return 0x01;
-                case Gdk.Key.Return: return 0x1C;
-                case Gdk.Key.Print: return 0x137;
-                case Gdk.Key.F1: return 0x3B;
-                case Gdk.Key.F2: return 0x3C;
-                case Gdk.Key.F3: return 0x3D;
-                case Gdk.Key.F4: return 0x3E;
-                case Gdk.Key.F5: return 0x3F;
-                case Gdk.Key.F6: return 0x40;
-                case Gdk.Key.F7: return 0x41;
-                case Gdk.Key.F8: return 0x42;
-                case Gdk.Key.F9: return 0x43;
-                case Gdk.Key.F10: return 0x44;
-                case Gdk.Key.F11: return 0x57;
-                case Gdk.Key.F12: return 0x58;
+                case Sit.Key.Control_L: return 0x1D;
+                case Sit.Key.Control_R: return 0x11D;
+                case Sit.Key.Alt_L: return 0x38;
+                case Sit.Key.Alt_R: return 0x138;
+                case Sit.Key.Shift_L: return 0x2A;
+                case Sit.Key.Shift_R: return 0x36;
+                case Sit.Key.Super_L: return 0x15B;
+                case Sit.Key.Delete: return 0x153;
+                case Sit.Key.BackSpace: return 0x0E;
+                case Sit.Key.Tab: return 0x0F;
+                case Sit.Key.Escape: return 0x01;
+                case Sit.Key.Return: return 0x1C;
+                case Sit.Key.Print: return 0x137;
+                case Sit.Key.F1: return 0x3B;
+                case Sit.Key.F2: return 0x3C;
+                case Sit.Key.F3: return 0x3D;
+                case Sit.Key.F4: return 0x3E;
+                case Sit.Key.F5: return 0x3F;
+                case Sit.Key.F6: return 0x40;
+                case Sit.Key.F7: return 0x41;
+                case Sit.Key.F8: return 0x42;
+                case Sit.Key.F9: return 0x43;
+                case Sit.Key.F10: return 0x44;
+                case Sit.Key.F11: return 0x57;
+                case Sit.Key.F12: return 0x58;
                 default: return 0;
             }
         }

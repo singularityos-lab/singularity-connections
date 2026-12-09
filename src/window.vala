@@ -7,14 +7,14 @@ namespace Singularity.Apps.Connections {
     public delegate void Validator ();
 
     public class Thumbnail : Widget {
-        private Gdk.Texture? texture;
+        private Sit.Texture? texture;
         public int thumb_width { get; construct; }
         public int thumb_height { get; construct; }
 
         public Thumbnail (string path, int w, int h) {
             Object (thumb_width: w, thumb_height: h);
             try {
-                texture = Gdk.Texture.from_filename (path);
+                texture = Sit.Texture.from_filename (path);
             } catch (Error e) {
                 texture = null;
             }
@@ -31,7 +31,7 @@ namespace Singularity.Apps.Connections {
             double scale = double.max (w / texture.width, h / texture.height);
             double dw = texture.width * scale, dh = texture.height * scale;
             var rect = Graphene.Rect ().init ((float) ((w - dw) / 2), (float) ((h - dh) / 2), (float) dw, (float) dh);
-            snapshot.append_scaled_texture (texture, Gsk.ScalingFilter.TRILINEAR, rect);
+            snapshot.append_scaled_texture (texture, Sit.ScalingFilter.TRILINEAR, rect);
         }
     }
 
@@ -194,13 +194,13 @@ namespace Singularity.Apps.Connections {
             session_actions.add (screenshot_action);
             var cad_action = new SimpleAction ("send-ctrl-alt-del", null);
             cad_action.activate.connect (() => {
-                if (session != null) session.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.Delete });
+                if (session != null) session.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.Delete });
             });
             add_action (cad_action);
             session_actions.add (cad_action);
             var cab_action = new SimpleAction ("send-ctrl-alt-backspace", null);
             cab_action.activate.connect (() => {
-                if (session != null) session.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.BackSpace });
+                if (session != null) session.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.BackSpace });
             });
             add_action (cab_action);
             session_actions.add (cab_action);
@@ -722,12 +722,12 @@ namespace Singularity.Apps.Connections {
             if (anchor == null || session == null) return;
             var s = session;
             var menu = new ContextMenu (anchor);
-            menu.add_item ("Ctrl+Alt+Del", null, () => s.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.Delete }));
-            menu.add_item ("Ctrl+Alt+Backspace", null, () => s.send_combo ({ Gdk.Key.Control_L, Gdk.Key.Alt_L, Gdk.Key.BackSpace }));
-            menu.add_item (_("Super"), null, () => s.send_combo ({ Gdk.Key.Super_L }));
-            menu.add_item (_("Print Screen"), null, () => s.send_combo ({ Gdk.Key.Print }));
-            menu.add_item ("Alt+Tab", null, () => s.send_combo ({ Gdk.Key.Alt_L, Gdk.Key.Tab }));
-            menu.add_item ("Alt+F4", null, () => s.send_combo ({ Gdk.Key.Alt_L, Gdk.Key.F4 }));
+            menu.add_item ("Ctrl+Alt+Del", null, () => s.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.Delete }));
+            menu.add_item ("Ctrl+Alt+Backspace", null, () => s.send_combo ({ Sit.Key.Control_L, Sit.Key.Alt_L, Sit.Key.BackSpace }));
+            menu.add_item (_("Super"), null, () => s.send_combo ({ Sit.Key.Super_L }));
+            menu.add_item (_("Print Screen"), null, () => s.send_combo ({ Sit.Key.Print }));
+            menu.add_item ("Alt+Tab", null, () => s.send_combo ({ Sit.Key.Alt_L, Sit.Key.Tab }));
+            menu.add_item ("Alt+F4", null, () => s.send_combo ({ Sit.Key.Alt_L, Sit.Key.F4 }));
             menu.add_separator ();
             menu.add_item (s.view_only ? _("Allow Control") : _("View Only"), s.view_only ? "input-mouse-symbolic" : "view-reveal-symbolic", () => toggle_view_only ());
             menu.closed.connect (() => Idle.add (() => {
@@ -738,7 +738,7 @@ namespace Singularity.Apps.Connections {
         }
 
         private void inhibit_shortcuts (bool on) {
-            var toplevel = get_surface () as Gdk.Toplevel;
+            var toplevel = get_surface () as Sit.Toplevel;
             if (toplevel == null || on == inhibiting) return;
             inhibiting = on;
             if (on) toplevel.inhibit_system_shortcuts (null);
@@ -759,9 +759,9 @@ namespace Singularity.Apps.Connections {
             });
         }
 
-        private Gdk.Pixbuf? pixbuf_of (Gdk.Texture tex) {
-            var dl = new Gdk.TextureDownloader (tex);
-            dl.set_format (Gdk.MemoryFormat.R8G8B8);
+        private Gdk.Pixbuf? pixbuf_of (Sit.Texture tex) {
+            var dl = new Sit.TextureDownloader (tex);
+            dl.set_format (Sit.MemoryFormat.R8G8B8);
             size_t stride;
             var bytes = dl.download_bytes (out stride);
             return new Gdk.Pixbuf.from_bytes (bytes, Gdk.Colorspace.RGB, false, 8, tex.width, tex.height, (int) stride);
@@ -775,7 +775,7 @@ namespace Singularity.Apps.Connections {
             int h = (int) Math.round ((double) pix.height * w / pix.width);
             var small = pix.scale_simple (w, int.max (h, 1), Gdk.InterpType.BILINEAR);
             string path = Store.thumbnail_path (current.id);
-            DirUtils.create_with_parents (Path.get_dirname (path), 0700);
+            DirUtils.create_with_parents (GLib.Path.get_dirname (path), 0700);
             try {
                 small.savev (path, "png", {}, {});
             } catch (Error e) {
@@ -786,11 +786,11 @@ namespace Singularity.Apps.Connections {
 
         private void screenshot () {
             if (session == null || session.texture == null) return;
-            string dir = Path.build_filename (Environment.get_user_special_dir (UserDirectory.PICTURES) ?? Environment.get_home_dir (), "Screenshots");
+            string dir = GLib.Path.build_filename (Environment.get_user_special_dir (UserDirectory.PICTURES) ?? Environment.get_home_dir (), "Screenshots");
             DirUtils.create_with_parents (dir, 0755);
             string name = current != null ? current.title ().replace ("/", "-") : session.host;
-            string path = Path.build_filename (dir, "%s %s.png".printf (name, new DateTime.now_local ().format ("%Y-%m-%d %H-%M-%S")));
-            if (session.texture.save_to_png (path)) show_toast (_("Screenshot saved in %s").printf (Path.get_basename (dir)));
+            string path = GLib.Path.build_filename (dir, "%s %s.png".printf (name, new DateTime.now_local ().format ("%Y-%m-%d %H-%M-%S")));
+            if (session.texture.save_to_png (path)) show_toast (_("Screenshot saved in %s").printf (GLib.Path.get_basename (dir)));
             else show_toast (_("Couldn't save the screenshot"));
         }
 
