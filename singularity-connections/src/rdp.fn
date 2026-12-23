@@ -32,7 +32,7 @@ extern c fn rdpWidth(handle u64) i32 as connections_rdp_width
 
 extern c fn rdpHeight(handle u64) i32 as connections_rdp_height
 
-extern c fn rdpCopy(handle u64, target *u8, length u64, width i32, height i32, &area [4]i32) i32 as connections_rdp_copy
+extern c fn rdpCopy(handle u64, target *u8, length u64, width i32, height i32, area *i32) i32 as connections_rdp_copy
 
 extern c fn rdpMouse(handle u64, flags u16, x i32, y i32) void as connections_rdp_mouse
 
@@ -50,6 +50,13 @@ struct rdpClient {
     fn drop(&self) void {
         if self.source != 0 { discard sit.RemoveSource(self.source) }
         rdpClose(self.handle)
+    }
+}
+
+fn clientHandle(held Option<rdpClient>) u64 {
+    match held {
+        Some(client): client.handle
+        None: 0
     }
 }
 
@@ -71,12 +78,7 @@ struct rdpSession {
     fn Clone(self) rdpSession { rdpSession { session = self.session.Clone() cell = self.cell.Clone() } }
 
     fn handle(self) u64 {
-        cells.Read(self.cell, fn(data rdpData) u64 {
-            match data.client {
-                Some(client): client.handle
-                None: 0
-            }
-        })
+        cells.Read(self.cell, fn(data rdpData) u64 { clientHandle(data.client) })
     }
 
     fn closing(self) bool { cells.Read(self.cell, fn(data rdpData) bool { data.closing }) }
@@ -289,11 +291,11 @@ fn pendingFingerprint(handle u64) String {
 fn copyScreen(handle u64, screen remote.Framebuffer) void {
     const data = screen.Data()
     const length = u64.From(data.Size()) else { return }
-    var area = [0, 0, 0, 0]
+    var area = num.NewInts(4)
     var copied = 0
     // SAFETY: the buffer holds length bytes and lives for the whole call.
-    unsafe { copied = rdpCopy(handle, pointerCast<*u8>(data.Data()), length, screen.Width(), screen.Height(), &area) }
-    if copied != 0 { screen.AddDamage(area[0], area[1], area[2], area[3]) }
+    unsafe { copied = rdpCopy(handle, pointerCast<*u8>(data.Data()), length, screen.Width(), screen.Height(), area.MutableData()) }
+    if copied != 0 { screen.AddDamage(area.At(0), area.At(1), area.At(2), area.At(3)) }
 }
 
 @threadlocal
@@ -322,14 +324,21 @@ fn newRdpSession(host String, port i32, width i32, height i32) remote.RemoteSess
             client = .None screen = remote.NewFramebuffer() buttons = 0 closing = false reported = false width = width height = height
         })
     }
+    const link1 = link.Clone()
+    const link2 = link.Clone()
+    const link3 = link.Clone()
+    const link4 = link.Clone()
+    const link5 = link.Clone()
+    const link6 = link.Clone()
+    const link7 = link.Clone()
     session.SetMethods(remote.SessionMethods {
-        Start = fn() void capture(link) { link.get().start() }
-        Stop = fn() void capture(link) { link.get().stop() }
-        ProvideCredentials = fn(username String, password String, domain String) void capture(link) { link.get().provide(username, password, domain) }
-        SendPointer = fn(x i32, y i32, buttons u32) void capture(link) { link.get().sendPointer(x, y, buttons) }
-        SendScroll = fn(x i32, y i32, dx f64, dy f64) void capture(link) { link.get().sendScroll(x, y, dx, dy) }
-        SendKey = fn(keyval u32, keycode u32, pressed bool) void capture(link) { link.get().sendKey(keyval, keycode, pressed) }
-        SendClipboard = fn(value String) void capture(link) { link.get().sendClipboard(value) }
+        Start = fn() void capture($link1) { link1.get().start() }
+        Stop = fn() void capture($link2) { link2.get().stop() }
+        ProvideCredentials = fn(username String, password String, domain String) void capture($link3) { link3.get().provide(username, password, domain) }
+        SendPointer = fn(x i32, y i32, buttons u32) void capture($link4) { link4.get().sendPointer(x, y, buttons) }
+        SendScroll = fn(x i32, y i32, dx f64, dy f64) void capture($link5) { link5.get().sendScroll(x, y, dx, dy) }
+        SendKey = fn(keyval u32, keycode u32, pressed bool) void capture($link6) { link6.get().sendKey(keyval, keycode, pressed) }
+        SendClipboard = fn(value String) void capture($link7) { link7.get().sendClipboard(value) }
         RequestSize = fn(_width i32, _height i32) void {}
     })
     session
@@ -340,14 +349,17 @@ struct rdpLink {
     session remote.WeakRemoteSession
     cell cells.Cell<rdpData>
 
+    fn Clone(self) rdpLink { rdpLink { session = self.session.Clone() cell = self.cell.Clone() } }
+
     fn get(self) rdpSession { rdpSession { session = self.session.Get() cell = self.cell.Clone() } }
 }
 
 fn missingMethods(session remote.WeakRemoteSession) remote.SessionMethods {
+    const waiting = session.Clone()
     remote.SessionMethods {
-        Start = fn() void capture(session) {
-            const closing = session.Get()
-            discard sit.AddIdle(sit.PriorityDefaultIdle(), fn() bool capture(closing) {
+        Start = fn() void capture($waiting) {
+            const closing = waiting.Get()
+            discard sit.AddIdle(sit.PriorityDefaultIdle(), fn() bool capture($closing) {
                 closing.EmitClosed(values.NewFault(remote.SessionUnsupported(), tr("This build of Connections has no Remote Desktop support.")))
                 false
             })

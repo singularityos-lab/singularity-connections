@@ -135,7 +135,7 @@ struct connection implements cells.Handle<connection> {
 
     fn change(self, use fn(&connectionData) void) void { self.cell.Edit(use) }
 
-    fn key(self) String { self.data().id }
+    fn key(self) String { text.Copy(self.data().id) }
 
     fn title(self) String { self.data().title() }
 

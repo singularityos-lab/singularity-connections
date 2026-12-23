@@ -84,7 +84,8 @@ fn applyPlace(item connection, wishes json.Object) Result<void, intentProblem> {
     const given = wish(wishes, "address")
     const protocol = wish(wishes, "protocol")
     if given != "" {
-        const place = parseAddress(given, if protocol == "rdp" { "rdp" } else { item.data().protocol }) else {
+        const usual = if protocol == "rdp" { "rdp" } else { text.Copy(item.data().protocol) }
+        const place = parseAddress(given, usual) else {
             return .Err(intentProblem { kind = .InvalidArgument message = given + " is not a remote desktop address" })
         }
         item.change(fn(&data connectionData) void capture(place) {
@@ -225,11 +226,13 @@ fn answerOpen(call sinty.AgentCall) void {
         return
     }
     const kept = sinty.KeepAgentCall(call)
+    const waiting = shown.Clone()
+    const wanted = item.Clone()
     var turns = 0
-    discard sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($kept, shown, item, var turns) {
+    discard sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($kept, $waiting, $wanted, var turns) {
         turns += 1
-        if turns < 60 && !shown.sessionLive() && shown.problem() == "" return true
-        reportOpened(kept, shown, item)
+        if turns < 60 && !waiting.sessionLive() && waiting.problem() == "" return true
+        reportOpened(kept, waiting, wanted)
         false
     })
 }

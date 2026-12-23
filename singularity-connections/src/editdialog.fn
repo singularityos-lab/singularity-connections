@@ -120,19 +120,25 @@ methods connectionsWindow {
         rows.hint.SetMaxWidthChars(44)
         area.Append(rows.hint)
 
-        protocols.OnSelected(fn(name String) void capture(rows) { rows.protocolChosen(name) })
-        rows.place.OnChanged(fn() void capture(rows) { rows.validate() })
-        rows.place.OnEntryActivated(fn() void capture(rows) {
-            if rows.wanted().IsNone() return
-            sinty.AnswerConfirmDialog(rows.dialog.Dialog.Window, .Primary)
-            rows.dialog.CloseDialog()
+        const rowsKept = rows.Clone()
+        protocols.OnSelected(fn(name String) void capture($rowsKept) { rowsKept.protocolChosen(name) })
+        const rowsKept2 = rows.Clone()
+        rows.place.OnChanged(fn() void capture($rowsKept2) { rowsKept2.validate() })
+        const rowsKept3 = rows.Clone()
+        rows.place.OnEntryActivated(fn() void capture($rowsKept3) {
+            if rowsKept3.wanted().IsNone() return
+            sinty.AnswerConfirmDialog(rowsKept3.dialog.Dialog.Window, .Primary)
+            rowsKept3.dialog.CloseDialog()
         })
         rows.validate()
-        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, rows, item, fresh) {
+        const mine = self.Clone()
+        const rowsKept4 = rows.Clone()
+        const itemKept = item.Clone()
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture($mine, $rowsKept4, $itemKept, fresh) {
             if answer != .Primary return
-            const place = rows.wanted() else { return }
-            self.saveEdited(rows, item, place)
-            if fresh { self.connect(item, true) }
+            const place = rowsKept4.wanted() else { return }
+            mine.saveEdited(rowsKept4, itemKept, place)
+            if fresh { mine.connect(itemKept, true) }
         })
         dialog.Present()
         discard rows.place.GrabFocus()

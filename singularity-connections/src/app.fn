@@ -41,13 +41,17 @@ fn connectionsHost() sinty.AppHost {
     host
 }
 
+fn copyStore(held Option<store>) Option<store> {
+    match held {
+        Some(found): .Some(found.Clone())
+        None: .None
+    }
+}
+
 /// The saved connections, read from their file the first time.
 fn connectionStore() store {
     const known = connections.With(fn(held connectionsState) Option<store> {
-        match held.kept {
-            Some(found): .Some(found.Clone())
-            None: .None
-        }
+        copyStore(held.kept)
     })
     match known {
         Some(found): { return found }
@@ -277,7 +281,7 @@ struct connectionsApp implements sinty.AppState<connectionsApp> {
     fn RestoreModel(&self, model sinty.Variant) Result<void, sinty.MigrationError> {
         const brought = model.LookupText("connections", "")
         if brought == "" return .Ok
-        connectionStore().merge(brought) else problem { return .Err(sinty.MigrationError { Failure = .Failed Message = problem.Message }) }
+        connectionStore().merge(brought) else problem { return .Err(sinty.MigrationError { Failure = .Failed Message = text.Copy(problem.Message) }) }
         .Ok
     }
 

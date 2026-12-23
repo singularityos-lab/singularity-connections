@@ -133,14 +133,18 @@ struct connectionsWindow {
             const click = sit.NewGestureClick()
             click.SetButton(3)
             const clicked = item.Clone()
-            discard click.OnPressed(fn(presses i32, x f64, y f64) void capture(self, card, clicked) {
+            const mine = self.Clone()
+            const clickedKept = clicked.Clone()
+            discard click.OnPressed(fn(presses i32, x f64, y f64) void capture($mine, card, $clickedKept) {
                 discard presses
-                self.cardMenu(card, clicked, x, y)
+                mine.cardMenu(card, clickedKept, x, y)
             })
             card.AddController(click)
             const press = sit.NewGestureLongPress()
             const pressed = item.Clone()
-            discard press.OnPressed(fn(x f64, y f64) void capture(self, card, pressed) { self.cardMenu(card, pressed, x, y) })
+            const mine2 = self.Clone()
+            const pressedKept = pressed.Clone()
+            discard press.OnPressed(fn(x f64, y f64) void capture($mine2, card, $pressedKept) { mine2.cardMenu(card, pressedKept, x, y) })
             card.AddController(press)
             self.grid.Append(card)
         }
@@ -164,20 +168,28 @@ struct connectionsWindow {
 
     fn cardMenu(self, card sit.FlowBoxChild, item connection, x f64, y f64) void {
         const menu = sinty.NewContextMenu(card)
-        menu.AddItem(tr("Connect"), "media-playback-start-symbolic", fn() void capture(self, item) { self.connect(item, true) })
-        menu.AddItem(tr("Edit"), "document-edit-symbolic", fn() void capture(self, item) { self.editConnection(item, "") })
-        menu.AddItem(tr("Duplicate"), "edit-copy-symbolic", fn() void capture(self, item) {
-            const twin = item.copy()
-            const name = i18n.Fill1(tr("%s (Copy)"), item.title())
+        const mine = self.Clone()
+        const itemKept = item.Clone()
+        menu.AddItem(tr("Connect"), "media-playback-start-symbolic", fn() void capture($mine, $itemKept) { mine.connect(itemKept, true) })
+        const mine2 = self.Clone()
+        const itemKept2 = item.Clone()
+        menu.AddItem(tr("Edit"), "document-edit-symbolic", fn() void capture($mine2, $itemKept2) { mine2.editConnection(itemKept2, "") })
+        const mine3 = self.Clone()
+        const itemKept3 = item.Clone()
+        menu.AddItem(tr("Duplicate"), "edit-copy-symbolic", fn() void capture($mine3, $itemKept3) {
+            const twin = itemKept3.copy()
+            const name = i18n.Fill1(tr("%s (Copy)"), itemKept3.title())
             twin.change(fn(&data connectionData) void capture(name) {
                 data.id = ""
                 data.name = text.Copy(name)
                 data.lastUsed = 0
             })
-            self.kept.put(twin)
+            mine3.kept.put(twin)
         })
         menu.AddSeparator()
-        menu.AddStyledItem(tr("Delete"), "user-trash-symbolic", "destructive", fn() void capture(self, item) { self.confirmDelete(item) })
+        const mine4 = self.Clone()
+        const itemKept4 = item.Clone()
+        menu.AddStyledItem(tr("Delete"), "user-trash-symbolic", "destructive", fn() void capture($mine4, $itemKept4) { mine4.confirmDelete(itemKept4) })
         menu.PointAt(whole(x), whole(y))
         menu.Popup()
     }
@@ -185,8 +197,10 @@ struct connectionsWindow {
     fn confirmDelete(self, item connection) void {
         const dialog = sinty.NewConfirmDialog(self.window.Window, i18n.Fill1(tr("Delete %s?"), item.title()), "user-trash-symbolic",
             tr("Deletes the connection and its saved password."), tr("Delete"), .Destructive)
-        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, item) {
-            if answer == .Primary { self.kept.remove(item) }
+        const mine = self.Clone()
+        const itemKept = item.Clone()
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture($mine, $itemKept) {
+            if answer == .Primary { mine.kept.remove(itemKept) }
         })
         dialog.Present()
     }
@@ -205,11 +219,13 @@ struct connectionsWindow {
         self.showStatus(true, i18n.Fill1(tr("Connecting to %s"), item.title()), item.address(), false)
         self.showPage("session")
         const asked = item.Clone()
-        lookupPassword(item.key(), fn(found Option<String>) void capture(self, asked) {
-            if !self.current().Same(asked) return
+        const mine = self.Clone()
+        const askedKept = asked.Clone()
+        lookupPassword(item.key(), fn(found Option<String>) void capture($mine, $askedKept) {
+            if !mine.current().Same(askedKept) return
             var password = cells.OrEmpty(found)
-            if password == "" { password = self.pendingPassword() }
-            self.startSession(asked, password)
+            if password == "" { password = mine.pendingPassword() }
+            mine.startSession(askedKept, password)
         })
     }
 
@@ -232,22 +248,31 @@ struct connectionsWindow {
         session.SetViewOnly(data.viewOnly)
         self.setSession(session)
         const weak = session.Weak()
-        discard session.OnCredentialsNeeded(fn(request remote.CredentialsRequest) void capture(self, weak) {
-            const asking = weak.Get()
-            if self.session().Same(asking) { self.askCredentials(asking, request.WantUsername, request.Reason) }
+        const mine = self.Clone()
+        const weakKept = weak.Clone()
+        discard session.OnCredentialsNeeded(fn(request remote.CredentialsRequest) void capture($mine, $weakKept) {
+            const asking = weakKept.Get()
+            if mine.session().Same(asking) { mine.askCredentials(asking, request.WantUsername, request.Reason) }
         })
-        discard session.OnReady(fn() void capture(self, weak, item) {
-            const ready = weak.Get()
-            if self.session().Same(ready) { self.sessionReady(ready, item) }
+        const mine2 = self.Clone()
+        const weakKept2 = weak.Clone()
+        const itemKept = item.Clone()
+        discard session.OnReady(fn() void capture($mine2, $weakKept2, $itemKept) {
+            const ready = weakKept2.Get()
+            if mine2.session().Same(ready) { mine2.sessionReady(ready, itemKept) }
         })
-        discard session.OnRemoteClipboard(fn(given String) void capture(self) {
-            self.keepClipboard(given)
-            self.display.Native.GetClipboard().SetText(given)
+        const mine3 = self.Clone()
+        discard session.OnRemoteClipboard(fn(given String) void capture($mine3) {
+            mine3.keepClipboard(given)
+            mine3.display.Native.GetClipboard().SetText(given)
         })
-        discard session.OnBell(fn() void capture(self) { self.display.Native.ErrorBell() })
-        discard session.OnClosed(fn(fault values.Fault) void capture(self, weak) {
-            const closed = weak.Get()
-            if self.session().Same(closed) { self.sessionClosed(closed, fault) }
+        const mine4 = self.Clone()
+        discard session.OnBell(fn() void capture($mine4) { mine4.display.Native.ErrorBell() })
+        const mine5 = self.Clone()
+        const weakKept3 = weak.Clone()
+        discard session.OnClosed(fn(fault values.Fault) void capture($mine5, $weakKept3) {
+            const closed = weakKept3.Get()
+            if mine5.session().Same(closed) { mine5.sessionClosed(closed, fault) }
         })
         session.Start()
     }
@@ -359,13 +384,16 @@ struct connectionsWindow {
         })
         const place = if known { item.address() } else { "" }
         self.showStatus(true, tr("Waiting for Sign In"), place, false)
-        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, session, item, wantUser, user, domain, password, remember) {
-            if !self.session().Same(session) return
+        const mine = self.Clone()
+        const sessionKept = session.Clone()
+        const itemKept = item.Clone()
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture($mine, $sessionKept, $itemKept, wantUser, user, domain, password, remember) {
+            if !mine.session().Same(sessionKept) return
             if answer != .Primary {
-                self.disconnect()
+                mine.disconnect()
                 return
             }
-            self.signIn(session, item, wantUser, cells.Strip(user.Text()), cells.Strip(domain.Text()), password.Text(), remember.Active())
+            mine.signIn(sessionKept, itemKept, wantUser, cells.Strip(user.Text()), cells.Strip(domain.Text()), password.Text(), remember.Active())
         })
         dialog.Present()
         if wantUser && session.Username() == "" {
@@ -416,14 +444,17 @@ struct connectionsWindow {
         dialog.CustomArea().Append(label)
         self.showStatus(false, tr("Waiting for Confirmation"), item.address(), false)
         const trusted = text.Copy(fingerprint)
-        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, item, trusted) {
+        const mine = self.Clone()
+        const itemKept = item.Clone()
+        const trustedKept = text.Copy(trusted)
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture($mine, $itemKept, $trustedKept) {
             if answer != .Primary {
-                self.disconnect()
+                mine.disconnect()
                 return
             }
-            item.change(fn(&data connectionData) void capture(trusted) { data.fingerprint = text.Copy(trusted) })
-            self.kept.put(item)
-            self.connect(item, true)
+            itemKept.change(fn(&data connectionData) void capture(trustedKept) { data.fingerprint = text.Copy(trustedKept) })
+            mine.kept.put(itemKept)
+            mine.connect(itemKept, true)
         })
         dialog.Present()
     }
@@ -466,16 +497,17 @@ struct connectionsWindow {
     }
 
     fn addKeys(self, menu sinty.ContextMenu, label String, first u32, second u32, third u32) void {
-        menu.AddItem(label, "", fn() void capture(self, first, second, third) {
+        const mine = self.Clone()
+        menu.AddItem(label, "", fn() void capture($mine, first, second, third) {
             if third != 0 {
-                self.sendCombo([first, second, third])
+                mine.sendCombo([first, second, third])
                 return
             }
             if second != 0 {
-                self.sendCombo([first, second])
+                mine.sendCombo([first, second])
                 return
             }
-            self.sendCombo([first])
+            mine.sendCombo([first])
         })
     }
 
@@ -491,14 +523,16 @@ struct connectionsWindow {
         self.addKeys(menu, "Alt+F4", sit.KeyAlt_L(), sit.KeyF4(), 0)
         menu.AddSeparator()
         const only = session.ViewOnly()
+        const mine = self.Clone()
         menu.AddItem(if only { tr("Allow Control") } else { tr("View Only") }, if only { "input-mouse-symbolic" } else { "view-reveal-symbolic" },
-            fn() void capture(self) { self.toggleViewOnly() })
+            fn() void capture($mine) { mine.toggleViewOnly() })
         menu.Popup()
     }
 
     /// Gives the shortcuts of the desktop to the remote computer while a session is shown.
     fn inhibitShortcuts(self, on bool) void {
-        const surface = self.window.Window.GetSurface() else { return }
+        const native = self.window.Window.GetNative() else { return }
+        const surface = native.GetSurface() else { return }
         const toplevel = surface.AsToplevel() else { return }
         const already = cells.Change(self.cell, fn(&data windowData) bool capture(on) {
             const before = data.inhibiting
@@ -517,12 +551,14 @@ struct connectionsWindow {
     fn pushClipboard(self) void {
         if !self.sessionLive() return
         const session = self.session()
-        self.display.Native.GetClipboard().ReadTextAsync(.None, fn(clipboard sit.Clipboard, $result sit.ClipboardReadResult) void capture(self, session) {
+        const mine = self.Clone()
+        const sessionKept = session.Clone()
+        self.display.Native.GetClipboard().ReadTextAsync(.None, fn(clipboard sit.Clipboard, $result sit.ClipboardReadResult) void capture($mine, $sessionKept) {
             const found = clipboard.ReadTextFinish($result) else { return }
-            const known = cells.Read(self.cell, fn(data windowData) bool capture(found) { data.lastClipboard == found })
-            if known || !self.session().Same(session) return
-            self.keepClipboard(found)
-            session.SendClipboard(found)
+            const known = cells.Read(mine.cell, fn(data windowData) bool capture(found) { data.lastClipboard == found })
+            if known || !mine.session().Same(sessionKept) return
+            mine.keepClipboard(found)
+            sessionKept.SendClipboard(found)
         })
     }
 
@@ -548,7 +584,7 @@ struct connectionsWindow {
         discard gio.MkdirWithParents(folder, 493)
         const item = self.current()
         const name = if item.IsNull() { session.Host() } else { cells.Replace(item.title(), "/", "-") }
-        const path = values.JoinPath([folder, name + " " + stampNow() + ".png"])
+        const path = values.JoinPath([text.Copy(folder), name + " " + stampNow() + ".png"])
         if texture.SaveToPng(path) {
             self.showToast(i18n.Fill1(tr("Screenshot saved in %s"), values.BaseName(folder)))
             return
@@ -579,8 +615,9 @@ struct connectionsWindow {
         label.SetVisible(true)
         self.dropToastTimer()
         const kept = self.cell.Clone()
-        const source = sit.AddTimeout(sit.PriorityDefault(), 2500, fn() bool capture(label, kept) {
-            kept.Edit(fn(&data windowData) void { data.toastSource = 0 })
+        const cellKept = kept.Clone()
+        const source = sit.AddTimeout(sit.PriorityDefault(), 2500, fn() bool capture(label, $cellKept) {
+            cellKept.Edit(fn(&data windowData) void { data.toastSource = 0 })
             label.SetVisible(false)
             false
         })
@@ -605,12 +642,13 @@ struct connectionsWindow {
         filter.AddSuffix("vnc")
         filter.AddMimeType("application/x-rdp")
         chooser.SetFilters([filter])
-        chooser.OpenAsync(.Some(self.window.Window), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture(self) {
+        const mine = self.Clone()
+        chooser.OpenAsync(.Some(self.window.Window), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture($mine) {
             const chosen = asked.OpenFinish($result) else problem {
                 discard problem
                 return
             }
-            self.openTarget(chosen)
+            mine.openTarget(chosen)
         })
     }
 
@@ -664,7 +702,7 @@ fn sessionCommands() [6]String {
 fn filePath(target String) String {
     if !text.StartsWith(target, "file://") return text.Copy(target)
     const read = gio.FilenameFromUri(target) else { return text.Copy(target) }
-    read.Filename
+    text.Copy(read.Filename)
 }
 
 fn stampNow() String {
@@ -753,25 +791,31 @@ fn newConnectionsWindow(host sinty.AppHost, kept store) connectionsWindow {
         lastClipboard = "" inhibiting = false filter = "" shown = newConnections() toast = .None toastSource = 0
     })
     const awaited = cells.NewCell<Option<connectionsWindow>>(.None)
-    const addBubble = window.AddBubbleIcon("list-add-symbolic", tr("New Connection"), fn() void capture(awaited) {
-        withWindow(awaited, fn(shown connectionsWindow) void { shown.editConnection(noConnection(), "") })
+    const awaitedKept = awaited.Clone()
+    const addBubble = window.AddBubbleIcon("list-add-symbolic", tr("New Connection"), fn() void capture($awaitedKept) {
+        withWindow(awaitedKept, fn(shown connectionsWindow) void { shown.editConnection(noConnection(), "") })
     })
-    const searchBubble = window.AddBubbleSearch(tr("Search Connections"), fn(typed String) void capture(cell, grid) {
+    const cellKept = cell.Clone()
+    const searchBubble = window.AddBubbleSearch(tr("Search Connections"), fn(typed String) void capture($cellKept, grid) {
         const wanted = values.Down(cells.Strip(typed))
-        cell.Edit(fn(&data windowData) void capture(wanted) { data.filter = text.Copy(wanted) })
+        cellKept.Edit(fn(&data windowData) void capture(wanted) { data.filter = text.Copy(wanted) })
         grid.InvalidateFilter()
     })
-    const backBubble = window.AddBubbleIcon("go-previous-symbolic", tr("Disconnect"), fn() void capture(awaited) {
-        withWindow(awaited, fn(shown connectionsWindow) void { shown.disconnect() })
+    const awaitedKept2 = awaited.Clone()
+    const backBubble = window.AddBubbleIcon("go-previous-symbolic", tr("Disconnect"), fn() void capture($awaitedKept2) {
+        withWindow(awaitedKept2, fn(shown connectionsWindow) void { shown.disconnect() })
     })
-    const fitBubble = window.AddBubbleIcon("zoom-original-symbolic", tr("Show at Original Size"), fn() void capture(awaited) {
-        withWindow(awaited, fn(shown connectionsWindow) void { shown.toggleFit() })
+    const awaitedKept3 = awaited.Clone()
+    const fitBubble = window.AddBubbleIcon("zoom-original-symbolic", tr("Show at Original Size"), fn() void capture($awaitedKept3) {
+        withWindow(awaitedKept3, fn(shown connectionsWindow) void { shown.toggleFit() })
     })
-    const keysBubble = window.AddBubbleIcon("input-keyboard-symbolic", tr("Send Keys"), fn() void capture(awaited) {
-        withWindow(awaited, fn(shown connectionsWindow) void { shown.keysMenu() })
+    const awaitedKept4 = awaited.Clone()
+    const keysBubble = window.AddBubbleIcon("input-keyboard-symbolic", tr("Send Keys"), fn() void capture($awaitedKept4) {
+        withWindow(awaitedKept4, fn(shown connectionsWindow) void { shown.keysMenu() })
     })
-    const cameraBubble = window.AddBubbleIcon("camera-photo-symbolic", tr("Take a Screenshot"), fn() void capture(awaited) {
-        withWindow(awaited, fn(shown connectionsWindow) void { shown.screenshot() })
+    const awaitedKept5 = awaited.Clone()
+    const cameraBubble = window.AddBubbleIcon("camera-photo-symbolic", tr("Take a Screenshot"), fn() void capture($awaitedKept5) {
+        withWindow(awaitedKept5, fn(shown connectionsWindow) void { shown.screenshot() })
     })
     const native = window.Window
     const fullBubble = window.AddBubbleIcon("view-fullscreen-symbolic", tr("Fullscreen"), fn() void capture(native) {
@@ -789,20 +833,26 @@ fn newConnectionsWindow(host sinty.AppHost, kept store) connectionsWindow {
     }
     const shared = made.Clone()
     awaited.Edit(fn(&held Option<connectionsWindow>) void capture(shared) { held = .Some(shared.Clone()) })
-    welcome.AddAction("computer", tr("New Connection"), tr("Enter the address of a computer"), fn() void capture(made) { made.editConnection(noConnection(), "") })
-    welcome.AddAction("folder-open", tr("Open a Connection File"), tr("Use a .rdp or .vnc file"), fn() void capture(made) { made.openFile() })
+    const madeKept = made.Clone()
+    welcome.AddAction("computer", tr("New Connection"), tr("Enter the address of a computer"), fn() void capture($madeKept) { madeKept.editConnection(noConnection(), "") })
+    const madeKept2 = made.Clone()
+    welcome.AddAction("folder-open", tr("Open a Connection File"), tr("Use a .rdp or .vnc file"), fn() void capture($madeKept2) { madeKept2.openFile() })
     followWindow(made)
     addWindowCommands(made)
-    const changes = kept.onChanged(fn() void capture(made) { made.rebuild() })
+    const madeKept3 = made.Clone()
+    const changes = kept.onChanged(fn() void capture($madeKept3) { madeKept3.rebuild() })
     const signal = kept.changed.Clone()
-    discard native.OnCloseRequest(fn() bool capture(made) {
-        if !made.session().IsNull() { made.endSession() }
+    const madeKept4 = made.Clone()
+    discard native.OnCloseRequest(fn() bool capture($madeKept4) {
+        if !madeKept4.session().IsNull() { madeKept4.endSession() }
         false
     })
-    discard native.OnDestroy(fn() void capture(made, signal, changes, awaited) {
+    const madeKept5 = made.Clone()
+    const awaitedKept6 = awaited.Clone()
+    discard native.OnDestroy(fn() void capture($madeKept5, $signal, changes, $awaitedKept6) {
         signal.Disconnect(changes)
-        made.dropToastTimer()
-        awaited.Edit(fn(&held Option<connectionsWindow>) void { held = .None })
+        madeKept5.dropToastTimer()
+        awaitedKept6.Edit(fn(&held Option<connectionsWindow>) void { held = .None })
     })
     made.rebuild()
     made
@@ -822,62 +872,80 @@ fn withWindow(awaited cells.Cell<Option<connectionsWindow>>, use fn(connectionsW
 
 fn followWindow(made connectionsWindow) void {
     const native = made.window.Window
-    made.grid.SetFilterFunc(fn(child sit.FlowBoxChild) bool capture(made) { made.matches(made.cardAt(child.GetIndex())) })
-    discard made.grid.OnChildActivated(fn(child sit.FlowBoxChild) void capture(made) {
-        const item = made.cardAt(child.GetIndex())
-        if !item.IsNull() { made.connect(item, true) }
+    const madeKept = made.Clone()
+    made.grid.SetFilterFunc(fn(child sit.FlowBoxChild) bool capture($madeKept) { madeKept.matches(madeKept.cardAt(child.GetIndex())) })
+    const madeKept2 = made.Clone()
+    discard made.grid.OnChildActivated(fn(child sit.FlowBoxChild) void capture($madeKept2) {
+        const item = madeKept2.cardAt(child.GetIndex())
+        if !item.IsNull() { madeKept2.connect(item, true) }
     })
-    discard made.statusBack.OnClicked(fn() void capture(made) { made.disconnect() })
-    discard made.statusPrimary.OnClicked(fn() void capture(made) {
-        const item = made.current()
-        if !item.IsNull() { made.connect(item, true) }
+    const madeKept3 = made.Clone()
+    discard made.statusBack.OnClicked(fn() void capture($madeKept3) { madeKept3.disconnect() })
+    const madeKept4 = made.Clone()
+    discard made.statusPrimary.OnClicked(fn() void capture($madeKept4) {
+        const item = madeKept4.current()
+        if !item.IsNull() { madeKept4.connect(item, true) }
     })
-    discard native.OnNotify("fullscreened", fn() void capture(made) {
-        const full = made.isFullscreen()
-        made.fullBubble.SetIconName(if full { "view-restore-symbolic" } else { "view-fullscreen-symbolic" })
-        made.fullBubble.SetTooltipText(if full { tr("Leave Fullscreen") } else { tr("Fullscreen") })
+    const madeKept5 = made.Clone()
+    discard native.OnNotify("fullscreened", fn() void capture($madeKept5) {
+        const full = madeKept5.isFullscreen()
+        madeKept5.fullBubble.SetIconName(if full { "view-restore-symbolic" } else { "view-fullscreen-symbolic" })
+        madeKept5.fullBubble.SetTooltipText(if full { tr("Leave Fullscreen") } else { tr("Fullscreen") })
     })
-    discard native.OnNotify("is-active", fn() void capture(made, native) {
+    const madeKept6 = made.Clone()
+    discard native.OnNotify("is-active", fn() void capture($madeKept6, native) {
         if native.IsActive() {
-            made.pushClipboard()
+            madeKept6.pushClipboard()
             return
         }
-        made.display.ReleaseAll()
+        madeKept6.display.ReleaseAll()
     })
     const clipboard = made.display.Native.GetClipboard()
-    const changes = clipboard.OnChanged(fn() void capture(made, clipboard) {
-        if !clipboard.IsLocal() { made.pushClipboard() }
+    const madeKept7 = made.Clone()
+    const changes = clipboard.OnChanged(fn() void capture($madeKept7, clipboard) {
+        if !clipboard.IsLocal() { madeKept7.pushClipboard() }
     })
     discard native.OnDestroy(fn() void capture(changes) { changes.Cancel() })
 }
 
 fn addWindowCommands(made connectionsWindow) void {
     const window = made.window
-    window.AddCommand("find", fn() void capture(made) { made.searchBubble.GrabFocusEntry() })
-    window.AddCommand("new", fn() void capture(made) { made.editConnection(noConnection(), "") })
-    window.AddCommand("open", fn() void capture(made) { made.openFile() })
-    window.AddCommand("fullscreen", fn() void capture(made) {
-        if made.isFullscreen() {
-            made.window.Window.Unfullscreen()
+    const madeKept = made.Clone()
+    window.AddCommand("find", fn() void capture($madeKept) { madeKept.searchBubble.GrabFocusEntry() })
+    const madeKept2 = made.Clone()
+    window.AddCommand("new", fn() void capture($madeKept2) { madeKept2.editConnection(noConnection(), "") })
+    const madeKept3 = made.Clone()
+    window.AddCommand("open", fn() void capture($madeKept3) { madeKept3.openFile() })
+    const madeKept4 = made.Clone()
+    window.AddCommand("fullscreen", fn() void capture($madeKept4) {
+        if madeKept4.isFullscreen() {
+            madeKept4.window.Window.Unfullscreen()
             return
         }
-        if !made.session().IsNull() { made.window.Window.Fullscreen() }
+        if !madeKept4.session().IsNull() { madeKept4.window.Window.Fullscreen() }
     })
-    window.AddCommand("disconnect", fn() void capture(made) { made.disconnect() })
-    window.AddCommand("close", fn() void capture(made) { made.window.Window.Close() })
-    window.AddToggleCommand("fit", true, fn(on bool) void capture(made) {
+    const madeKept5 = made.Clone()
+    window.AddCommand("disconnect", fn() void capture($madeKept5) { madeKept5.disconnect() })
+    const madeKept6 = made.Clone()
+    window.AddCommand("close", fn() void capture($madeKept6) { madeKept6.window.Window.Close() })
+    const madeKept7 = made.Clone()
+    window.AddToggleCommand("fit", true, fn(on bool) void capture($madeKept7) {
         discard on
-        made.toggleFit()
+        madeKept7.toggleFit()
     })
-    window.AddToggleCommand("view-only", false, fn(on bool) void capture(made) {
+    const madeKept8 = made.Clone()
+    window.AddToggleCommand("view-only", false, fn(on bool) void capture($madeKept8) {
         discard on
-        made.toggleViewOnly()
+        madeKept8.toggleViewOnly()
     })
-    window.AddCommand("screenshot", fn() void capture(made) { made.screenshot() })
-    window.AddCommand("send-ctrl-alt-del", fn() void capture(made) {
-        made.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
+    const madeKept9 = made.Clone()
+    window.AddCommand("screenshot", fn() void capture($madeKept9) { madeKept9.screenshot() })
+    const madeKept10 = made.Clone()
+    window.AddCommand("send-ctrl-alt-del", fn() void capture($madeKept10) {
+        madeKept10.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
     })
-    window.AddCommand("send-ctrl-alt-backspace", fn() void capture(made) {
-        made.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
+    const madeKept11 = made.Clone()
+    window.AddCommand("send-ctrl-alt-backspace", fn() void capture($madeKept11) {
+        madeKept11.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
     })
 }
