@@ -9,9 +9,10 @@ Connections for the [Singularity Desktop Environment](https://github.com/singula
 ## Requirements
 
 - [Meson](https://mesonbuild.com/) ≥ 1.0
-- [Vala](https://vala.dev/) compiler
-- GTK4, libgee-0.8, json-glib-1.0, libsecret-1, freerdp3, freerdp-client3, winpr3
-- [libsingularity](https://github.com/singularityos-lab/libsingularity)
+- [Foundation](https://github.com/mirkobrombin/foundation) compiler
+- [SIT](https://github.com/singularityos-lab/sit)
+- [libsinty](https://github.com/singularityos-lab/libsinty)
+- freerdp3, freerdp-client3 and winpr3 for RDP, optional
 
 ## Build & Install
 

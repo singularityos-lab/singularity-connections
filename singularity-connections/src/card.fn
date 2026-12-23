@@ -1,0 +1,80 @@
+package main
+
+import reals
+import sinty.numeric as num
+import sinty.values
+import sit
+
+/// The last screen of a connection, filling its place.
+fn newThumbnail(path String, thumbWidth i32, thumbHeight i32) sit.CustomWidget {
+    const widget = sit.NewCustomWidget("widget")
+    widget.OnMeasure(fn(orientation sit.Orientation, size i32) sit.CustomMeasure capture(thumbWidth, thumbHeight) {
+        discard size
+        const length = match orientation {
+            Horizontal: thumbWidth
+            Vertical: thumbHeight
+        }
+        sit.CustomMeasure { Minimum = length Natural = length MinimumBaseline = -1 NaturalBaseline = -1 }
+    })
+    const texture = sit.NewTextureFromFilename(path) else { return widget }
+    widget.OnDraw(fn(snapshot sit.Snapshot, width i32, height i32) void capture(texture) {
+        const full = num.Real(texture.GetWidth())
+        const tall = num.Real(texture.GetHeight())
+        if full <= 0.0 || tall <= 0.0 return
+        const across = num.Real(width)
+        const down = num.Real(height)
+        const scale = reals.Larger(across / full, down / tall)
+        const shownWidth = full * scale
+        const shownHeight = tall * scale
+        snapshot.AppendScaledTexture(texture, .Best, (across - shownWidth) / 2.0, (down - shownHeight) / 2.0, shownWidth, shownHeight)
+    })
+    widget
+}
+
+fn endLabel(value String, characters i32) sit.Label {
+    const label = sit.NewLabel(value)
+    label.SetHalign(.Start)
+    label.SetEllipsize(.End)
+    label.SetMaxWidthChars(characters)
+    label
+}
+
+/// A saved connection in the grid.
+fn newConnectionCard(item connection) sit.FlowBoxChild {
+    const card = sit.NewFlowBoxChild()
+    card.AddCssClass("conn-card")
+    const data = item.data()
+    const box = sit.NewBox(.Vertical, 8)
+    const thumb = sit.NewOverlay()
+    thumb.AddCssClass("conn-thumb")
+    thumb.SetOverflow(.Hidden)
+    thumb.SetSizeRequest(232, 145)
+    const path = thumbnailPath(data.id)
+    if values.FileExists(path) {
+        thumb.SetChild(newThumbnail(path, 232, 145))
+    } else {
+        const icon = sit.NewImageFromIconName("computer")
+        icon.SetPixelSize(48)
+        thumb.SetChild(icon)
+    }
+    const badge = sit.NewLabel(values.Up(data.protocol))
+    badge.AddCssClass("conn-badge")
+    badge.SetHalign(.Start)
+    badge.SetValign(.Start)
+    badge.SetMarginStart(10)
+    badge.SetMarginTop(10)
+    thumb.AddOverlay(badge)
+    box.Append(thumb)
+
+    const name = endLabel(data.title(), 24)
+    name.AddCssClass("conn-name")
+    box.Append(name)
+    if data.name != "" {
+        const place = endLabel(data.address(), 28)
+        place.AddCssClass("dim-label")
+        place.AddCssClass("caption")
+        box.Append(place)
+    }
+    card.SetChild(box)
+    card
+}

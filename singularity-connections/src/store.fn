@@ -1,0 +1,334 @@
+package main
+
+import sinty.cells
+import sinty.i18n as i18n
+import sinty.jsondoc as json
+import sinty.keychain as keychain
+import sinty.values
+import sit
+import sit.gio as gio
+import std.format
+import std.text
+
+/// Where a remote desktop answers.
+struct address {
+    protocol String
+    host String
+    port i32
+
+    fn display(self) String {
+        const host = if text.Contains(self.host, ":") { "[" + self.host + "]" } else { text.Copy(self.host) }
+        if self.port == defaultPort(self.protocol) return host
+        host + ":" + format.I32(self.port)
+    }
+}
+
+fn defaultPort(protocol String) i32 { if protocol == "rdp" { 3389 } else { 5900 } }
+
+fn wholeNumber(value String) i32 {
+    const found = values.ParseLong(value, 10)
+    const fitting = i32.From(found) else { return 0 }
+    fitting
+}
+
+fn plainPort(rest String, protocol String) Option<i32> {
+    const number = wholeNumber(rest)
+    if rest == "" || format.I32(number) != rest return .None
+    if protocol == "vnc" && number >= 0 && number < 100 return .Some(5900 + number)
+    .Some(number)
+}
+
+/// Reads host, host:display, host:port, host::port and the vnc and rdp addresses.
+fn parseAddress(given String, fallback String) Option<address> {
+    var left = cells.Strip(given)
+    if left == "" return .None
+    var protocol = text.Copy(fallback)
+    const scheme = cells.IndexOf(left, "://", 0)
+    if scheme > 0 {
+        const named = values.Down(cells.Between(left, 0, scheme))
+        if named != "vnc" && named != "rdp" return .None
+        protocol = named
+        left = cells.Substring(left, scheme + 3, -1)
+    }
+    if text.EndsWith(left, "/") { left = cells.Between(left, 0, cells.Length(left) - 1) }
+    var host = ""
+    var port = 0
+    const double = cells.IndexOf(left, "::", 0)
+    const single = cells.IndexOf(left, ":", 0)
+    const last = cells.LastIndexOf(left, ":")
+    if text.StartsWith(left, "[") {
+        const end = cells.IndexOf(left, "]", 0)
+        if end < 0 return .None
+        host = cells.Between(left, 1, end)
+        const rest = cells.Substring(left, end + 1, -1)
+        if text.StartsWith(rest, ":") { port = wholeNumber(cells.Substring(rest, 1, -1)) }
+    } else {
+        if double > 0 && double == last - 1 {
+            host = cells.Between(left, 0, double)
+            port = wholeNumber(cells.Substring(left, double + 2, -1))
+        } else {
+            if single > 0 && single == last {
+                host = cells.Between(left, 0, single)
+                const chosen = plainPort(cells.Substring(left, single + 1, -1), protocol) else { return .None }
+                port = chosen
+            } else {
+                host = left
+            }
+        }
+    }
+    if host == "" || text.Contains(host, "/") || text.Contains(host, " ") return .None
+    if port <= 0 { port = defaultPort(protocol) }
+    if port > 65535 return .None
+    .Some(address { protocol = protocol host = host port = port })
+}
+
+/// What is saved about a remote desktop.
+struct connectionData {
+    id String
+    name String
+    protocol String
+    host String
+    port i32
+    username String
+    domain String
+    viewOnly bool
+    fit bool
+    resizeRemote bool
+    fingerprint String
+    lastUsed i64
+
+    fn Clone(self) connectionData {
+        connectionData {
+            id = text.Copy(self.id) name = text.Copy(self.name) protocol = text.Copy(self.protocol) host = text.Copy(self.host)
+            port = self.port username = text.Copy(self.username) domain = text.Copy(self.domain) viewOnly = self.viewOnly
+            fit = self.fit resizeRemote = self.resizeRemote fingerprint = text.Copy(self.fingerprint) lastUsed = self.lastUsed
+        }
+    }
+
+    fn address(self) String {
+        address { protocol = text.Copy(self.protocol) host = text.Copy(self.host) port = self.port }.display()
+    }
+
+    fn title(self) String { if self.name != "" { text.Copy(self.name) } else { self.address() } }
+}
+
+fn emptyConnection() connectionData {
+    connectionData {
+        id = "" name = "" protocol = "vnc" host = "" port = 5900 username = "" domain = "" viewOnly = false fit = true
+        resizeRemote = true fingerprint = "" lastUsed = 0
+    }
+}
+
+/// A saved remote desktop. Clones are the same one, copy makes another.
+struct connection implements cells.Handle<connection> {
+    cell cells.Cell<connectionData>
+
+    fn Clone(self) connection { connection { cell = self.cell.Clone() } }
+
+    fn Same(self, other connection) bool { self.cell.Same(other.cell) }
+
+    fn IsNull(self) bool { self.cell.IsNull() }
+
+    fn Id(self) u64 { self.cell.Id() }
+
+    fn data(self) connectionData { cells.Read(self.cell, fn(data connectionData) connectionData { data.Clone() }) }
+
+    fn change(self, use fn(&connectionData) void) void { self.cell.Edit(use) }
+
+    fn key(self) String { self.data().id }
+
+    fn title(self) String { self.data().title() }
+
+    fn address(self) String { self.data().address() }
+
+    fn copy(self) connection { newConnection(self.data()) }
+
+    fn saved(self) json.Node {
+        const data = self.data()
+        const object = json.NewObject()
+        object.SetStringMember("id", data.id)
+        object.SetStringMember("name", data.name)
+        object.SetStringMember("protocol", data.protocol)
+        object.SetStringMember("host", data.host)
+        object.SetIntMember("port", i64.From(data.port))
+        object.SetStringMember("username", data.username)
+        object.SetStringMember("domain", data.domain)
+        object.SetBooleanMember("view_only", data.viewOnly)
+        object.SetBooleanMember("fit", data.fit)
+        object.SetBooleanMember("resize_remote", data.resizeRemote)
+        object.SetStringMember("fingerprint", data.fingerprint)
+        object.SetIntMember("last_used", data.lastUsed)
+        json.ObjectNode(object)
+    }
+}
+
+fn newConnection($data connectionData) connection { connection { cell = cells.NewCell<connectionData>($data) } }
+
+fn noConnection() connection { connection { cell = cells.NullCell<connectionData>() } }
+
+fn copyConnection(value connection) connection { value.Clone() }
+
+fn sameConnection(first connection, second connection) bool { first.Same(second) }
+
+fn newConnections() cells.List<connection> { cells.NewList<connection>(copyConnection, sameConnection) }
+
+fn readConnection(object json.Object) Option<connection> {
+    if !object.HasMember("host") return .None
+    const protocol = if object.GetStringMemberWithDefault("protocol", "vnc") == "rdp" { "rdp" } else { "vnc" }
+    const usual = defaultPort(protocol)
+    const port = i32.From(object.GetIntMemberWithDefault("port", i64.From(usual))) else { usual }
+    .Some(newConnection(connectionData {
+        id = object.GetStringMemberWithDefault("id", values.NewUuid()) name = object.GetStringMemberWithDefault("name", "")
+        protocol = protocol host = object.GetStringMember("host") port = port
+        username = object.GetStringMemberWithDefault("username", "") domain = object.GetStringMemberWithDefault("domain", "")
+        viewOnly = object.GetBooleanMemberWithDefault("view_only", false) fit = object.GetBooleanMemberWithDefault("fit", true)
+        resizeRemote = object.GetBooleanMemberWithDefault("resize_remote", true)
+        fingerprint = object.GetStringMemberWithDefault("fingerprint", "") lastUsed = object.GetIntMemberWithDefault("last_used", 0)
+    }))
+}
+
+fn thumbnailPath(id String) String { values.JoinPath([values.UserCacheDirectory(), "singularity-connections", id + ".png"]) }
+
+fn storePath() String { values.JoinPath([values.UserConfigDirectory(), "singularity", "connections.json"]) }
+
+fn warn(message String) void { sit.Warning("", "connections: " + message) }
+
+/// The saved remote desktops, kept in a file.
+struct store {
+    items cells.List<connection>
+    path String
+    changed cells.Signal0
+
+    fn Clone(self) store { store { items = self.items.Clone() path = text.Copy(self.path) changed = self.changed.Clone() } }
+
+    fn onChanged(self, $handler fn() void) u64 { self.changed.Connect($handler) }
+
+    fn load(self) void {
+        self.items.Clear()
+        if !values.FileExists(self.path) return
+        const parser = json.NewParser()
+        const read = parser.LoadFromFile(self.path) else problem {
+            warn(problem.Message)
+            return
+        }
+        discard read
+        const items = self.items.Clone()
+        eachSaved(parser.GetRoot(), fn(found connection) void capture(items) { items.Add(found.Clone()) })
+    }
+
+    fn text(self, pretty bool) String {
+        const array = json.NewArray()
+        self.items.Each(fn(index i32, item connection) void capture(array) {
+            discard index
+            array.AddElement(item.saved())
+        })
+        json.ToString(json.ArrayNode(array), pretty)
+    }
+
+    fn save(self) void {
+        discard gio.MkdirWithParents(values.DirectoryName(self.path), 448)
+        const written = values.WriteFile(self.path, values.OctetsOfText(self.text(true))) else problem {
+            warn(problem.Message)
+            self.changed.Emit()
+            return
+        }
+        discard written
+        self.changed.Emit()
+    }
+
+    fn merge(self, source String) Result<void, values.Fault> {
+        const root = json.FromText(source) else problem { return .Err(problem) }
+        var added = false
+        eachSaved(root, fn(found connection) void capture(self, &added) {
+            if self.find(found.key()).IsSome() return
+            self.items.Add(found.Clone())
+            added = true
+        })
+        if added { self.save() }
+        .Ok
+    }
+
+    fn find(self, id String) Option<connection> {
+        for item in self.items.Items() { if item.key() == id return .Some(item) }
+        .None
+    }
+
+    fn put(self, item connection) void {
+        if item.key() == "" {
+            const made = values.NewUuid()
+            item.change(fn(&data connectionData) void capture(made) { data.id = text.Copy(made) })
+        }
+        const id = item.key()
+        var index = 0
+        while index < self.items.Size() {
+            if self.items.At(index).key() == id {
+                self.items.Set(index, item.Clone())
+                self.save()
+                return
+            }
+            index += 1
+        }
+        self.items.Add(item.Clone())
+        self.save()
+    }
+
+    fn remove(self, item connection) void {
+        const id = item.key()
+        var index = 0
+        while index < self.items.Size() {
+            if self.items.At(index).key() == id {
+                discard self.items.RemoveAt(index)
+                break
+            }
+            index += 1
+        }
+        discard values.RemoveFile(thumbnailPath(id))
+        forgetPassword(id)
+        self.save()
+    }
+
+    /// The most recently used first, then by name.
+    fn sorted(self) cells.List<connection> {
+        const list = self.items.Copy()
+        list.Sort(fn(first connection, second connection) i32 {
+            const left = first.data()
+            const right = second.data()
+            if left.lastUsed != right.lastUsed return if left.lastUsed > right.lastUsed { -1 } else { 1 }
+            values.Collate(left.title(), right.title())
+        })
+        list
+    }
+}
+
+fn eachSaved(root json.Node, use fn(connection) void) void {
+    if root.IsNull() || root.GetNodeType() != .Array return
+    for node in root.GetArray().GetElements().Items() {
+        if node.GetNodeType() != .Object continue
+        match readConnection(node.GetObject()) {
+            Some(found): use(found)
+            None: {}
+        }
+    }
+}
+
+fn openStore(path String) store {
+    const made = store { items = newConnections() path = text.Copy(path) changed = cells.NewSignal0() }
+    made.load()
+    made
+}
+
+fn passwordKey(id String) keychain.SecretKey { keychain.NewSecretKey("dev.sinty.connections", "id", id) }
+
+fn lookupPassword(id String, $done fn(Option<String>) void) void { keychain.LookupSecret(passwordKey(id), $done) }
+
+fn storePassword(item connection, password String) void {
+    const label = i18n.Fill1(tr("Remote desktop password for %s"), item.title())
+    keychain.SaveSecret(passwordKey(item.key()), label, password, fn(result Result<void, String>) void {
+        match result {
+            Ok: {}
+            Err(problem): warn(problem)
+        }
+    })
+}
+
+fn forgetPassword(id String) void { keychain.ClearSecret(passwordKey(id), fn(cleared bool) void { discard cleared }) }

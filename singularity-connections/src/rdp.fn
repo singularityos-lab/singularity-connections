@@ -1,0 +1,363 @@
+package main
+
+import sinty.cells
+import sinty.numeric as num
+import sinty.remotedesktop as remote
+import sinty.values
+import sit
+import std.text
+import texts
+
+extern c fn rdpAvailable() i32 as connections_rdp_available
+
+extern c fn rdpOpen(host *const u8, port i32, username *const u8, password *const u8, domain *const u8, trusted *const u8, width i32, height i32) u64 as connections_rdp_open
+
+extern c fn rdpStart(handle u64) i32 as connections_rdp_start
+
+extern c fn rdpStop(handle u64) void as connections_rdp_stop
+
+extern c fn rdpClose(handle u64) void as connections_rdp_close
+
+extern c fn rdpDescriptor(handle u64) i32 as connections_rdp_descriptor
+
+extern c fn rdpNext(handle u64) i32 as connections_rdp_next
+
+extern c fn rdpReason(handle u64) i32 as connections_rdp_reason
+
+extern c fn rdpText(handle u64) *const u8 as connections_rdp_text
+
+extern c fn rdpPending(handle u64) *const u8 as connections_rdp_pending
+
+extern c fn rdpWidth(handle u64) i32 as connections_rdp_width
+
+extern c fn rdpHeight(handle u64) i32 as connections_rdp_height
+
+extern c fn rdpCopy(handle u64, target *u8, length u64, width i32, height i32, &area [4]i32) i32 as connections_rdp_copy
+
+extern c fn rdpMouse(handle u64, flags u16, x i32, y i32) void as connections_rdp_mouse
+
+extern c fn rdpKey(handle u64, down i32, code u32) void as connections_rdp_key
+
+extern c fn rdpUnicode(handle u64, down i32, code u16) void as connections_rdp_unicode
+
+extern c fn rdpClipboard(handle u64, value *const u8) void as connections_rdp_clipboard
+
+/// The connection to a remote computer; the last owner closes it.
+struct rdpClient {
+    handle u64
+    source u32
+
+    fn drop(&self) void {
+        if self.source != 0 { discard sit.RemoveSource(self.source) }
+        rdpClose(self.handle)
+    }
+}
+
+struct rdpData {
+    client Option<rdpClient>
+    screen remote.Framebuffer
+    buttons u32
+    closing bool
+    reported bool
+    width i32
+    height i32
+}
+
+/// A session over the Remote Desktop Protocol.
+struct rdpSession {
+    session remote.RemoteSession
+    cell cells.Cell<rdpData>
+
+    fn Clone(self) rdpSession { rdpSession { session = self.session.Clone() cell = self.cell.Clone() } }
+
+    fn handle(self) u64 {
+        cells.Read(self.cell, fn(data rdpData) u64 {
+            match data.client {
+                Some(client): client.handle
+                None: 0
+            }
+        })
+    }
+
+    fn closing(self) bool { cells.Read(self.cell, fn(data rdpData) bool { data.closing }) }
+
+    fn usable(self) bool { self.handle() != 0 && self.session.Active() && !self.session.ViewOnly() }
+
+    fn start(self) void {
+        if self.session.Password() == "" {
+            self.session.EmitCredentialsNeeded(true, "")
+            return
+        }
+        self.launch()
+    }
+
+    fn launch(self) void {
+        const size = cells.Read(self.cell, fn(data rdpData) [2]i32 { [data.width, data.height] })
+        const handle = openClient(self.session, size[0], size[1])
+        if handle == 0 || rdpStart(handle) == 0 {
+            if handle != 0 { rdpClose(handle) }
+            self.report(values.NewFault(remote.SessionFailed(), tr("Couldn't start the remote desktop connection.")))
+            return
+        }
+        const mine = self.Clone()
+        const source = sit.AddFd(sit.PriorityDefault(), rdpDescriptor(handle), 1, fn(ready u32) bool capture($mine, handle) {
+            discard ready
+            mine.dispatch(handle)
+        })
+        var made Option<rdpClient> = .Some(rdpClient { handle = handle source = source })
+        self.cell.Edit(fn(&data rdpData) void capture(&made) { data.client = replace made with .None })
+    }
+
+    /// Answers what happened on the connection; false once it is over.
+    fn dispatch(self, handle u64) bool {
+        while self.handle() == handle {
+            const event = rdpNext(handle)
+            if event == 0 return true
+            if event == 1 {
+                self.session.SetActive(true)
+                discard self.syncSize()
+                self.session.EmitReady()
+            }
+            if event == 2 { self.pull() }
+            if event == 3 { self.session.EmitRemoteClipboard(cells.Replace(eventText(handle), "\r\n", "\n")) }
+            if event == 4 {
+                self.closed(rdpReason(handle), eventText(handle), pendingFingerprint(handle))
+                return false
+            }
+        }
+        false
+    }
+
+    fn provide(self, username String, password String, domain String) void {
+        self.session.SetUsername(username)
+        self.session.SetPassword(password)
+        self.session.SetDomain(domain)
+        if !self.closing() && self.handle() == 0 { self.launch() }
+    }
+
+    fn stop(self) void {
+        if self.closing() return
+        self.cell.Edit(fn(&data rdpData) void { data.closing = true })
+        self.session.SetActive(false)
+        const handle = self.handle()
+        if handle == 0 {
+            self.report(values.NoFault())
+            return
+        }
+        rdpStop(handle)
+    }
+
+    fn report(self, fault values.Fault) void {
+        const before = cells.Change(self.cell, fn(&data rdpData) bool {
+            const known = data.reported
+            data.reported = true
+            known
+        })
+        if before return
+        self.session.SetActive(false)
+        self.session.EmitClosed(fault)
+    }
+
+    fn closed(self, reason i32, message String, fingerprint String) void {
+        const ended = cells.Change(self.cell, fn(&data rdpData) Option<rdpClient> { replace data.client with .None })
+        discard ended
+        if self.closing() || reason == 0 {
+            self.report(values.NoFault())
+            return
+        }
+        if reason == 3 {
+            self.session.SetPendingFingerprint(fingerprint)
+            self.report(values.NewFault(remote.SessionUntrusted(), tr("Couldn't verify the remote computer's identity.")))
+            return
+        }
+        if reason == 2 {
+            self.session.SetPassword("")
+            if !self.session.Active() {
+                self.session.EmitCredentialsNeeded(true, tr("Wrong user name or password."))
+                return
+            }
+            self.report(values.NewFault(remote.SessionAuthFailed(), tr("Wrong user name or password.")))
+            return
+        }
+        self.report(values.NewFault(remote.SessionFailed(), if message != "" { text.Copy(message) } else { tr("The connection to the remote computer was lost.") }))
+    }
+
+    fn screen(self) remote.Framebuffer { cells.Read(self.cell, fn(data rdpData) remote.Framebuffer { data.screen.Clone() }) }
+
+    fn syncSize(self) bool {
+        const handle = self.handle()
+        const width = rdpWidth(handle)
+        const height = rdpHeight(handle)
+        if width <= 0 || height <= 0 return false
+        const screen = self.screen()
+        if width != screen.Width() || height != screen.Height() {
+            screen.Resize(width, height)
+            self.session.SetSize(width, height)
+        }
+        true
+    }
+
+    fn pull(self) void {
+        if self.handle() == 0 || !self.syncSize() return
+        const screen = self.screen()
+        copyScreen(self.handle(), screen)
+        const texture = screen.Commit() else { return }
+        self.session.SetTexture(.Some(texture))
+        self.session.EmitFrame()
+    }
+
+    fn sendPointer(self, x i32, y i32, buttons u32) void {
+        if !self.usable() return
+        const screen = self.screen()
+        const across = num.ClampInt(x, 0, larger(screen.Width() - 1, 0))
+        const down = num.ClampInt(y, 0, larger(screen.Height() - 1, 0))
+        const before = cells.Change(self.cell, fn(&data rdpData) u32 capture(buttons) {
+            const held = data.buttons
+            data.buttons = buttons
+            held
+        })
+        const changed = buttons ^ before
+        const handle = self.handle()
+        if changed == 0 {
+            rdpMouse(handle, 2048, across, down)
+            return
+        }
+        sendButton(handle, changed & 1, buttons & 1, 4096, across, down)
+        sendButton(handle, changed & 2, buttons & 2, 16384, across, down)
+        sendButton(handle, changed & 4, buttons & 4, 8192, across, down)
+    }
+
+    fn sendScroll(self, x i32, y i32, dx f64, dy f64) void {
+        if !self.usable() return
+        const handle = self.handle()
+        if dy < 0.0 { rdpMouse(handle, 632, x, y) }
+        if dy > 0.0 { rdpMouse(handle, 904, x, y) }
+        if dx > 0.0 { rdpMouse(handle, 1144, x, y) }
+        if dx < 0.0 { rdpMouse(handle, 1416, x, y) }
+    }
+
+    fn sendKey(self, keyval u32, keycode u32, pressed bool) void {
+        if !self.usable() return
+        const handle = self.handle()
+        const down = if pressed { 1 } else { 0 }
+        var code u32 = 0
+        if keycode > 8 { code = scancodeFromEvdev(keycode - 8) }
+        if code == 0 { code = scancodeFromKeyval(keyval) }
+        if code != 0 {
+            rdpKey(handle, down, code)
+            return
+        }
+        const character = u16.From(sit.KeyvalToUnicode(keyval)) else { return }
+        if character != 0 { rdpUnicode(handle, down, character) }
+    }
+
+    fn sendClipboard(self, value String) void {
+        if !self.usable() return
+        const given = texts.NewCText(value)
+        // SAFETY: the handle is live and the text outlives the call.
+        unsafe { rdpClipboard(self.handle(), given.Pointer()) }
+    }
+}
+
+fn sendButton(handle u64, changed u32, held u32, flag u16, x i32, y i32) void {
+    if changed == 0 return
+    rdpMouse(handle, if held != 0 { flag | 32768 } else { flag }, x, y)
+}
+
+fn openClient(session remote.RemoteSession, width i32, height i32) u64 {
+    const host = texts.NewCText(session.Host())
+    const username = texts.NewCText(session.Username())
+    const password = texts.NewCText(session.Password())
+    const domain = texts.NewCText(session.Domain())
+    const trusted = texts.NewCText(session.TrustedFingerprint())
+    // SAFETY: every text outlives the call, which copies what it keeps.
+    unsafe {
+        return rdpOpen(host.Pointer(), session.Port(), username.Pointer(), password.Pointer(), domain.Pointer(), trusted.Pointer(), width, height)
+    }
+}
+
+fn eventText(handle u64) String {
+    // SAFETY: the text stays valid until the next event is taken.
+    unsafe { return texts.TextFromPointer(rdpText(handle)) }
+}
+
+fn pendingFingerprint(handle u64) String {
+    // SAFETY: the text stays valid until the next call.
+    unsafe { return texts.TextFromPointer(rdpPending(handle)) }
+}
+
+fn copyScreen(handle u64, screen remote.Framebuffer) void {
+    const data = screen.Data()
+    const length = u64.From(data.Size()) else { return }
+    var area = [0, 0, 0, 0]
+    var copied = 0
+    // SAFETY: the buffer holds length bytes and lives for the whole call.
+    unsafe { copied = rdpCopy(handle, pointerCast<*u8>(data.Data()), length, screen.Width(), screen.Height(), &area) }
+    if copied != 0 { screen.AddDamage(area[0], area[1], area[2], area[3]) }
+}
+
+@threadlocal
+var rdpSessions cells.Set<String> = cells.TextSet()
+
+/// Tells whether a session speaks the Remote Desktop Protocol.
+fn isRdpSession(session remote.RemoteSession) bool {
+    const id = session.Id()
+    rdpSessions.With(fn(held cells.Set<String>) bool capture(id) { held.Has(sessionKey(id)) })
+}
+
+fn sessionKey(id u64) String { texts.FormatUnsigned(id, 10) }
+
+/// Makes a session; without the module that speaks the protocol it closes at once and says so.
+fn newRdpSession(host String, port i32, width i32, height i32) remote.RemoteSession {
+    const session = remote.NewRemoteSession(host, port)
+    const id = session.Id()
+    rdpSessions.Edit(fn(&held cells.Set<String>) void capture(id) { discard held.Add(sessionKey(id)) })
+    if rdpAvailable() == 0 {
+        session.SetMethods(missingMethods(session.Weak()))
+        return session
+    }
+    const link = rdpLink {
+        session = session.Weak()
+        cell = cells.NewCell<rdpData>(rdpData {
+            client = .None screen = remote.NewFramebuffer() buttons = 0 closing = false reported = false width = width height = height
+        })
+    }
+    session.SetMethods(remote.SessionMethods {
+        Start = fn() void capture(link) { link.get().start() }
+        Stop = fn() void capture(link) { link.get().stop() }
+        ProvideCredentials = fn(username String, password String, domain String) void capture(link) { link.get().provide(username, password, domain) }
+        SendPointer = fn(x i32, y i32, buttons u32) void capture(link) { link.get().sendPointer(x, y, buttons) }
+        SendScroll = fn(x i32, y i32, dx f64, dy f64) void capture(link) { link.get().sendScroll(x, y, dx, dy) }
+        SendKey = fn(keyval u32, keycode u32, pressed bool) void capture(link) { link.get().sendKey(keyval, keycode, pressed) }
+        SendClipboard = fn(value String) void capture(link) { link.get().sendClipboard(value) }
+        RequestSize = fn(_width i32, _height i32) void {}
+    })
+    session
+}
+
+/// Reaches a session from its own methods without keeping it alive.
+struct rdpLink {
+    session remote.WeakRemoteSession
+    cell cells.Cell<rdpData>
+
+    fn get(self) rdpSession { rdpSession { session = self.session.Get() cell = self.cell.Clone() } }
+}
+
+fn missingMethods(session remote.WeakRemoteSession) remote.SessionMethods {
+    remote.SessionMethods {
+        Start = fn() void capture(session) {
+            const closing = session.Get()
+            discard sit.AddIdle(sit.PriorityDefaultIdle(), fn() bool capture(closing) {
+                closing.EmitClosed(values.NewFault(remote.SessionUnsupported(), tr("This build of Connections has no Remote Desktop support.")))
+                false
+            })
+        }
+        Stop = fn() void {}
+        ProvideCredentials = fn(_username String, _password String, _domain String) void {}
+        SendPointer = fn(_x i32, _y i32, _buttons u32) void {}
+        SendScroll = fn(_x i32, _y i32, _dx f64, _dy f64) void {}
+        SendKey = fn(_keyval u32, _keycode u32, _pressed bool) void {}
+        SendClipboard = fn(_value String) void {}
+        RequestSize = fn(_width i32, _height i32) void {}
+    }
+}

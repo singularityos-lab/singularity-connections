@@ -1,6 +1,6 @@
-src/app.vala
-src/window.vala
-src/rdp.vala
-src/rdp-missing.vala
-src/store.vala
-src/search.vala
+legacy/src/app.vala
+legacy/src/window.vala
+legacy/src/rdp.vala
+legacy/src/rdp-missing.vala
+legacy/src/store.vala
+legacy/src/search.vala

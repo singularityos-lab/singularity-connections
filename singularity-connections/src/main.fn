@@ -1,0 +1,12 @@
+package main
+
+import sinty
+import sinty.i18n as i18n
+
+fn main(args [String]) i32 {
+    i18n.SetLocale("singularity-connections", i18n.ProgramLocaleDirectory())
+    sinty.RunApp<connectionsApp>(connectionsId(), "singularity-connections", tr("Connections"), true, args, fn(host sinty.AppHost) connectionsApp {
+        keepHost(host)
+        connectionsApp { held = true }
+    })
+}

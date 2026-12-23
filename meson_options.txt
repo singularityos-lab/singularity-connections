@@ -1,3 +1,7 @@
 option('rdp', type: 'feature', value: 'auto', description: 'Remote Desktop Protocol support through FreeRDP 3')
 option('iride', type: 'feature', value: 'disabled',
   description: 'Compile the Iride icon next to its SVG')
+option('foundation_binary', type: 'string', value: '',
+  description: 'Prebuilt Foundation program to install in place of building it')
+option('legacy_vala', type: 'boolean', value: false,
+  description: 'Build the Vala sources kept in legacy')

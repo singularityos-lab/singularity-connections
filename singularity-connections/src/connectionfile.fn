@@ -1,0 +1,97 @@
+package main
+
+import sinty.cells
+import sinty.platform
+import sinty.values
+import std.text
+
+fn lineRest(line String, after i32) String { cells.Substring(line, after, -1) }
+
+/// Reads a .rdp or .vnc file and finds or saves the connection it describes.
+fn loadConnectionFile(path String, kept store) Option<connection> {
+    const data = values.ReadFile(path) else { return .None }
+    var content = data.Text()
+    if data.Size() >= 2 && data.At(0) == 255 && data.At(1) == 254 {
+        const plain = platform.Convert(data.Slice(2, data.Size()), "UTF-8", "UTF-16LE") else { return .None }
+        content = plain.Text()
+    }
+    if text.EndsWith(values.Down(values.BaseName(path)), ".vnc") return loadVnc(content, kept)
+    loadRdp(content, kept)
+}
+
+fn loadRdp(content String, kept store) Option<connection> {
+    var wanted = ""
+    var username = ""
+    var domain = ""
+    var port = 0
+    for raw in cells.Split(content, "\n", 0).Items() {
+        const parts = cells.Split(cells.Strip(raw), ":", 3)
+        if parts.Size() < 3 continue
+        const key = values.Down(parts.At(0))
+        const value = parts.At(2)
+        if key == "full address" { wanted = text.Copy(value) }
+        if key == "server port" { port = wholeNumber(value) }
+        if key == "username" { username = text.Copy(value) }
+        if key == "domain" { domain = text.Copy(value) }
+    }
+    if wanted == "" return .None
+    const slash = cells.IndexOf(username, "\\", 0)
+    if slash >= 0 && domain == "" {
+        domain = cells.Between(username, 0, slash)
+        username = lineRest(username, slash + 1)
+    }
+    const read = parseAddress(wanted, "rdp") else { return .None }
+    var found = read
+    found.protocol = "rdp"
+    if port > 0 && !text.Contains(wanted, ":") { found.port = port }
+    .Some(savedFor(kept, found, username, domain))
+}
+
+fn loadVnc(content String, kept store) Option<connection> {
+    var host = ""
+    var port = 0
+    for raw in cells.Split(content, "\n", 0).Items() {
+        const line = cells.Strip(raw)
+        const equal = cells.IndexOf(line, "=", 0)
+        if equal <= 0 continue
+        const key = values.Down(cells.Strip(cells.Between(line, 0, equal)))
+        const value = cells.Strip(lineRest(line, equal + 1))
+        if key == "host" { host = text.Copy(value) }
+        if key == "port" { port = wholeNumber(value) }
+    }
+    if host == "" return .None
+    const read = parseAddress(host, "vnc") else { return .None }
+    var found = read
+    if port > 0 && !text.Contains(host, ":") { found.port = port }
+    .Some(savedFor(kept, found, "", ""))
+}
+
+fn savedFor(kept store, wanted address, username String, domain String) connection {
+    for item in kept.items.Items() {
+        const data = item.data()
+        if data.protocol == wanted.protocol && data.host == wanted.host && data.port == wanted.port return item
+    }
+    saveNew(kept, wanted, username, domain)
+}
+
+fn saveNew(kept store, wanted address, username String, domain String) connection {
+    var data = emptyConnection()
+    data.protocol = text.Copy(wanted.protocol)
+    data.host = text.Copy(wanted.host)
+    data.port = wanted.port
+    data.username = text.Copy(username)
+    data.domain = text.Copy(domain)
+    const made = newConnection($data)
+    kept.put(made)
+    made
+}
+
+/// Finds the connection to an address, with a user name when one is given, or saves a new one.
+fn findOrMake(kept store, wanted address, username String, domain String) connection {
+    for item in kept.items.Items() {
+        const data = item.data()
+        const same = data.protocol == wanted.protocol && data.host == wanted.host && data.port == wanted.port
+        if same && (username == "" || data.username == username) return item
+    }
+    saveNew(kept, wanted, username, domain)
+}

@@ -1,0 +1,67 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.values
+import std.text
+import texts
+
+fn matchesTerms(item connection, terms texts.List) bool {
+    const data = item.data()
+    const haystack = values.Down(data.name + " " + data.host + " " + data.protocol)
+    var index = 0
+    while index < terms.Len() {
+        if !text.Contains(haystack, values.Down(terms.At(index))) return false
+        index += 1
+    }
+    true
+}
+
+fn searchConnections(terms texts.List, within Option<texts.List>) texts.List {
+    var found = texts.NewList()
+    for item in connectionStore().sorted().Items() {
+        const id = item.key()
+        const wanted = match within {
+            Some(previous): previous.Contains(id)
+            None: true
+        }
+        if wanted && matchesTerms(item, terms) { found.Append(id) }
+    }
+    found
+}
+
+fn describeConnections(call sinty.SearchCall) void {
+    const kept = connectionStore()
+    var metas = sinty.NewSearchMetas()
+    var index = 0
+    while index < call.Ids.Len() {
+        const id = call.Ids.At(index)
+        index += 1
+        const item = kept.find(id) else { continue }
+        var actions = sinty.NewSearchActions()
+        actions.Add("connect", tr("Connect"), "network-transmit-receive-symbolic")
+        metas.AddWithActions(sinty.SearchMeta {
+            Id = text.Copy(id) Name = item.title() Description = item.address() + ", " + values.Up(item.data().protocol)
+            Icon = "network-server" Score = 0.0
+        }, &actions)
+    }
+    sinty.ReplySearchMetas(call, &metas)
+}
+
+fn answerSearch(call sinty.SearchCall) void {
+    if call.Method == "GetInitialResultSet" {
+        sinty.ReplySearchResults(call, searchConnections(call.Terms, .None))
+        return
+    }
+    if call.Method == "GetSubsearchResultSet" {
+        sinty.ReplySearchResults(call, searchConnections(call.Terms, .Some(call.Ids.Copy())))
+        return
+    }
+    if call.Method == "GetResultMetas" {
+        describeConnections(call)
+        return
+    }
+    if call.Method == "ActivateResult" || call.Method == "ActivateAction" { connectSaved(call.Id) }
+    if call.Method == "LaunchSearch" { discard showWindow() }
+    sinty.ReplySearchDone(call)
+}

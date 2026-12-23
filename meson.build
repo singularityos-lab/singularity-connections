@@ -1,4 +1,4 @@
-project('singularity-connections', ['vala', 'c'],
+project('singularity-connections', 'c',
   version: '0.1.0',
   meson_version: '>= 0.59.0'
 )
@@ -8,54 +8,103 @@ fs = import('fs')
 add_project_arguments('-DGETTEXT_PACKAGE="singularity-connections"', language: 'c')
 subdir('po')
 
-gtk_dep = dependency('sit-1', version: '>= 4.16')
-gee_dep = dependency('gee-0.8')
-json_dep = dependency('json-glib-1.0')
-secret_dep = dependency('libsecret-1')
-freerdp_dep = dependency('freerdp3', required: get_option('rdp'))
-freerdp_client_dep = dependency('freerdp-client3', required: get_option('rdp'))
-winpr_dep = dependency('winpr3', required: get_option('rdp'))
+foundation_binary = get_option('foundation_binary')
 
-libsingularity_dep = dependency('singularity-1.0',
-  fallback: ['libsingularity', 'libsingularity_dep']
-)
+if get_option('legacy_vala')
+  add_languages('vala', native: false)
 
-if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
-  libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
-  add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
-endif
+  gtk_dep = dependency('sit-1', version: '>= 4.16')
+  gee_dep = dependency('gee-0.8')
+  json_dep = dependency('json-glib-1.0')
+  secret_dep = dependency('libsecret-1')
+  freerdp_dep = dependency('freerdp3', required: get_option('rdp'))
+  freerdp_client_dep = dependency('freerdp-client3', required: get_option('rdp'))
+  winpr_dep = dependency('winpr3', required: get_option('rdp'))
 
-sources = files(
-  'src/store.vala',
-  'src/window.vala',
-  'src/search.vala',
-  'src/agent_intents.vala',
-  'src/app.vala',
-)
-m_dep = meson.get_compiler('c').find_library('m', required: false)
-deps = [gtk_dep, gee_dep, json_dep, secret_dep, m_dep, libsingularity_dep]
-vala_args = ['--vapidir=' + meson.current_source_dir() / 'vapi']
+  libsingularity_dep = dependency('singularity-1.0',
+    fallback: ['libsingularity', 'libsingularity_dep']
+  )
 
-link_with = []
-have_rdp = freerdp_dep.found() and freerdp_client_dep.found() and winpr_dep.found()
-if have_rdp
-  rdp_bridge = static_library('rdp-bridge', 'src/rdp-bridge.c',
-    dependencies: [dependency('glib-2.0'), freerdp_dep, freerdp_client_dep, winpr_dep])
-  sources += files('src/rdp.vala')
-  link_with += rdp_bridge
-  vala_args += ['--pkg=rdpbridge']
+  if not meson.is_subproject() and libsingularity_dep.type_name() == 'internal'
+    libsingularity_vapi_dir = join_paths(meson.project_build_root(), 'subprojects', 'libsingularity')
+    add_project_arguments(['--vapidir=' + libsingularity_vapi_dir], language: 'vala')
+  endif
+
+  sources = files(
+    'legacy/src/store.vala',
+    'legacy/src/window.vala',
+    'legacy/src/search.vala',
+    'legacy/src/agent_intents.vala',
+    'legacy/src/app.vala',
+  )
+  m_dep = meson.get_compiler('c').find_library('m', required: false)
+  deps = [gtk_dep, gee_dep, json_dep, secret_dep, m_dep, libsingularity_dep]
+  vala_args = ['--vapidir=' + meson.current_source_dir() / 'legacy' / 'vapi']
+
+  link_with = []
+  have_rdp = freerdp_dep.found() and freerdp_client_dep.found() and winpr_dep.found()
+  if have_rdp
+    rdp_bridge = static_library('rdp-bridge', 'legacy/src/rdp-bridge.c',
+      dependencies: [dependency('glib-2.0'), freerdp_dep, freerdp_client_dep, winpr_dep])
+    sources += files('legacy/src/rdp.vala')
+    link_with += rdp_bridge
+    vala_args += ['--pkg=rdpbridge']
+  else
+    sources += files('legacy/src/rdp-missing.vala')
+  endif
+
+  executable('singularity-connections',
+    sources,
+    vala_args: vala_args,
+    include_directories: include_directories('legacy/src'),
+    link_with: link_with,
+    dependencies: deps,
+    install: true
+  )
+
+  test_des = executable('des-test', files('legacy/tests/des_test.vala'),
+    dependencies: [gtk_dep, gee_dep, libsingularity_dep])
+  test('des', test_des)
+  test_address = executable('address-test', files('legacy/src/store.vala', 'legacy/tests/address_test.vala'),
+    dependencies: [dependency('gio-2.0'), gee_dep, json_dep, secret_dep])
+  test('address', test_address)
+elif foundation_binary == ''
+  foundationc = find_program('foundationc')
+  custom_target('singularity-connections',
+    output: 'singularity-connections',
+    command: [foundationc, 'build', meson.current_source_dir() / 'singularity-connections',
+              '--backend', 'llvm', '-o', '@OUTPUT@'],
+    build_always_stale: true,
+    build_by_default: true,
+    install: true,
+    install_dir: get_option('bindir')
+  )
 else
-  sources += files('src/rdp-missing.vala')
+  install_data(foundation_binary,
+    rename: 'singularity-connections',
+    install_mode: 'rwxr-xr-x',
+    install_dir: get_option('bindir')
+  )
 endif
 
-executable('singularity-connections',
-  sources,
-  vala_args: vala_args,
-  include_directories: include_directories('src'),
-  link_with: link_with,
-  dependencies: deps,
-  install: true
-)
+if not get_option('legacy_vala')
+  rdp_deps = [
+    dependency('freerdp3', required: get_option('rdp')),
+    dependency('freerdp-client3', required: get_option('rdp')),
+    dependency('winpr3', required: get_option('rdp')),
+    dependency('threads'),
+  ]
+  if rdp_deps[0].found() and rdp_deps[1].found() and rdp_deps[2].found()
+    shared_module('rdp', 'rdp/rdp-bridge.c',
+      name_prefix: '',
+      include_directories: include_directories('singularity-connections/native'),
+      dependencies: rdp_deps,
+      gnu_symbol_visibility: 'hidden',
+      install: true,
+      install_dir: get_option('prefix') / 'lib' / 'singularity-connections'
+    )
+  endif
+endif
 
 install_data('data/dev.sinty.connections.xml',
   install_dir: get_option('datadir') / 'mime' / 'packages'
@@ -117,10 +166,3 @@ if iride.found()
     install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
   )
 endif
-
-test_des = executable('des-test', files('tests/des_test.vala'),
-  dependencies: [gtk_dep, gee_dep, libsingularity_dep])
-test('des', test_des)
-test_address = executable('address-test', files('src/store.vala', 'tests/address_test.vala'),
-  dependencies: [dependency('gio-2.0'), gee_dep, json_dep, secret_dep])
-test('address', test_address)

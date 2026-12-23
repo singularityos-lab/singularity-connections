@@ -1,0 +1,883 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n as i18n
+import sinty.numeric as num
+import sinty.remotedesktop as remote
+import sinty.values
+import sit
+import sit.gio as gio
+import std.format
+import std.text
+
+struct windowData {
+    session remote.RemoteSession
+    current connection
+    problem String
+    pendingPassword Option<String>
+    rememberPending bool
+    lastClipboard String
+    inhibiting bool
+    filter String
+    shown cells.List<connection>
+    toast Option<sit.Label>
+    toastSource u32
+}
+
+/// The window of Connections: the welcome page, the grid of saved connections and the remote screen.
+struct connectionsWindow {
+    window sinty.AppWindow
+    kept store
+    cell cells.Cell<windowData>
+    stack sit.Stack
+    grid sit.FlowBox
+    overlay sit.Overlay
+    display remote.RemoteDisplay
+    scroll sit.ScrolledWindow
+    statusBox sit.Box
+    spinner sit.Spinner
+    statusTitle sit.Label
+    statusDetail sit.Label
+    statusPrimary sit.Button
+    statusBack sit.Button
+    addBubble sit.Button
+    searchBubble sinty.SearchBubble
+    backBubble sit.Button
+    fitBubble sit.Button
+    keysBubble sit.Button
+    cameraBubble sit.Button
+    fullBubble sit.Button
+
+    fn Clone(self) connectionsWindow {
+        connectionsWindow {
+            window = self.window kept = self.kept.Clone() cell = self.cell.Clone() stack = self.stack grid = self.grid
+            overlay = self.overlay display = self.display.Clone() scroll = self.scroll statusBox = self.statusBox
+            spinner = self.spinner statusTitle = self.statusTitle statusDetail = self.statusDetail
+            statusPrimary = self.statusPrimary statusBack = self.statusBack addBubble = self.addBubble
+            searchBubble = self.searchBubble backBubble = self.backBubble fitBubble = self.fitBubble
+            keysBubble = self.keysBubble cameraBubble = self.cameraBubble fullBubble = self.fullBubble
+        }
+    }
+
+    fn session(self) remote.RemoteSession {
+        cells.Read(self.cell, fn(data windowData) remote.RemoteSession { data.session.Clone() })
+    }
+
+    fn setSession(self, value remote.RemoteSession) void {
+        self.cell.Edit(fn(&data windowData) void capture(value) { data.session = value.Clone() })
+    }
+
+    fn current(self) connection { cells.Read(self.cell, fn(data windowData) connection { data.current.Clone() }) }
+
+    fn setCurrent(self, value connection) void {
+        self.cell.Edit(fn(&data windowData) void capture(value) { data.current = value.Clone() })
+    }
+
+    fn problem(self) String { cells.Read(self.cell, fn(data windowData) String { text.Copy(data.problem) }) }
+
+    fn setProblem(self, value String) void {
+        self.cell.Edit(fn(&data windowData) void capture(value) { data.problem = text.Copy(value) })
+    }
+
+    fn pendingPassword(self) String {
+        cells.Read(self.cell, fn(data windowData) String { cells.OrEmpty(data.pendingPassword) })
+    }
+
+    fn setPending(self, password Option<String>, keep bool) void {
+        const kept = cells.CopyOption(password)
+        self.cell.Edit(fn(&data windowData) void capture(kept, keep) {
+            data.pendingPassword = cells.CopyOption(kept)
+            data.rememberPending = keep
+        })
+    }
+
+    /// The connection shown in this window, when a session is open.
+    fn sessionConnection(self) Option<connection> {
+        if self.session().IsNull() || self.current().IsNull() return .None
+        .Some(self.current())
+    }
+
+    fn sessionLive(self) bool {
+        const session = self.session()
+        !session.IsNull() && session.Active()
+    }
+
+    fn homePage(self) String { if self.kept.items.IsEmpty() { "welcome" } else { "list" } }
+
+    fn isFullscreen(self) bool { self.window.Window.IsFullscreen() }
+
+    fn showPage(self, name String) void {
+        self.stack.SetVisibleChildName(name)
+        const live = name == "session"
+        const running = live && self.sessionLive()
+        self.addBubble.SetVisible(!live)
+        self.searchBubble.Root.SetVisible(name == "list")
+        self.window.EnableCommand("find", name == "list")
+        self.backBubble.SetVisible(running)
+        self.fitBubble.SetVisible(running)
+        self.keysBubble.SetVisible(running)
+        self.cameraBubble.SetVisible(running)
+        self.fullBubble.SetVisible(running)
+        for command in sessionCommands() { self.window.EnableCommand(command, running) }
+        self.window.EnableCommand("disconnect", live)
+        if running { self.window.SetToggle("view-only", self.session().ViewOnly()) }
+    }
+
+    fn rebuild(self) void {
+        self.grid.RemoveAll()
+        const shown = self.kept.sorted()
+        self.cell.Edit(fn(&data windowData) void capture(shown) { data.shown = shown.Clone() })
+        for item in shown.Items() {
+            const card = newConnectionCard(item)
+            const click = sit.NewGestureClick()
+            click.SetButton(3)
+            const clicked = item.Clone()
+            discard click.OnPressed(fn(presses i32, x f64, y f64) void capture(self, card, clicked) {
+                discard presses
+                self.cardMenu(card, clicked, x, y)
+            })
+            card.AddController(click)
+            const press = sit.NewGestureLongPress()
+            const pressed = item.Clone()
+            discard press.OnPressed(fn(x f64, y f64) void capture(self, card, pressed) { self.cardMenu(card, pressed, x, y) })
+            card.AddController(press)
+            self.grid.Append(card)
+        }
+        if self.stack.GetVisibleChildName() != "session" { self.showPage(self.homePage()) }
+    }
+
+    fn cardAt(self, index i32) connection {
+        cells.Read(self.cell, fn(data windowData) connection capture(index) {
+            if index < 0 || index >= data.shown.Size() return noConnection()
+            data.shown.At(index)
+        })
+    }
+
+    fn matches(self, item connection) bool {
+        const wanted = cells.Read(self.cell, fn(data windowData) String { text.Copy(data.filter) })
+        if wanted == "" || item.IsNull() return true
+        const data = item.data()
+        text.Contains(values.Down(data.title()), wanted) || text.Contains(values.Down(data.host), wanted)
+            || text.Contains(values.Down(data.username), wanted)
+    }
+
+    fn cardMenu(self, card sit.FlowBoxChild, item connection, x f64, y f64) void {
+        const menu = sinty.NewContextMenu(card)
+        menu.AddItem(tr("Connect"), "media-playback-start-symbolic", fn() void capture(self, item) { self.connect(item, true) })
+        menu.AddItem(tr("Edit"), "document-edit-symbolic", fn() void capture(self, item) { self.editConnection(item, "") })
+        menu.AddItem(tr("Duplicate"), "edit-copy-symbolic", fn() void capture(self, item) {
+            const twin = item.copy()
+            const name = i18n.Fill1(tr("%s (Copy)"), item.title())
+            twin.change(fn(&data connectionData) void capture(name) {
+                data.id = ""
+                data.name = text.Copy(name)
+                data.lastUsed = 0
+            })
+            self.kept.put(twin)
+        })
+        menu.AddSeparator()
+        menu.AddStyledItem(tr("Delete"), "user-trash-symbolic", "destructive", fn() void capture(self, item) { self.confirmDelete(item) })
+        menu.PointAt(whole(x), whole(y))
+        menu.Popup()
+    }
+
+    fn confirmDelete(self, item connection) void {
+        const dialog = sinty.NewConfirmDialog(self.window.Window, i18n.Fill1(tr("Delete %s?"), item.title()), "user-trash-symbolic",
+            tr("Deletes the connection and its saved password."), tr("Delete"), .Destructive)
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, item) {
+            if answer == .Primary { self.kept.remove(item) }
+        })
+        dialog.Present()
+    }
+
+    /// Opens a saved connection.
+    fn connect(self, item connection, touch bool) void {
+        if !self.current().Same(item) { self.setPending(.None, false) }
+        if !self.session().IsNull() { self.endSession() }
+        self.setProblem("")
+        self.setCurrent(item)
+        if touch {
+            const now = values.RealMicros() / 1000000
+            item.change(fn(&data connectionData) void capture(now) { data.lastUsed = now })
+            self.kept.put(item)
+        }
+        self.showStatus(true, i18n.Fill1(tr("Connecting to %s"), item.title()), item.address(), false)
+        self.showPage("session")
+        const asked = item.Clone()
+        lookupPassword(item.key(), fn(found Option<String>) void capture(self, asked) {
+            if !self.current().Same(asked) return
+            var password = cells.OrEmpty(found)
+            if password == "" { password = self.pendingPassword() }
+            self.startSession(asked, password)
+        })
+    }
+
+    fn newSession(self, item connection) remote.RemoteSession {
+        const data = item.data()
+        if data.protocol != "rdp" return remote.NewVncSession(data.host, data.port).Session()
+        const scale = self.window.Window.GetScaleFactor()
+        const width = larger(self.scroll.GetWidth(), 640) * scale
+        const height = larger(self.scroll.GetHeight(), 480) * scale
+        newRdpSession(data.host, data.port, width, height)
+    }
+
+    fn startSession(self, item connection, password String) void {
+        const session = self.newSession(item)
+        const data = item.data()
+        session.SetUsername(data.username)
+        session.SetDomain(data.domain)
+        session.SetPassword(password)
+        session.SetTrustedFingerprint(data.fingerprint)
+        session.SetViewOnly(data.viewOnly)
+        self.setSession(session)
+        const weak = session.Weak()
+        discard session.OnCredentialsNeeded(fn(request remote.CredentialsRequest) void capture(self, weak) {
+            const asking = weak.Get()
+            if self.session().Same(asking) { self.askCredentials(asking, request.WantUsername, request.Reason) }
+        })
+        discard session.OnReady(fn() void capture(self, weak, item) {
+            const ready = weak.Get()
+            if self.session().Same(ready) { self.sessionReady(ready, item) }
+        })
+        discard session.OnRemoteClipboard(fn(given String) void capture(self) {
+            self.keepClipboard(given)
+            self.display.Native.GetClipboard().SetText(given)
+        })
+        discard session.OnBell(fn() void capture(self) { self.display.Native.ErrorBell() })
+        discard session.OnClosed(fn(fault values.Fault) void capture(self, weak) {
+            const closed = weak.Get()
+            if self.session().Same(closed) { self.sessionClosed(closed, fault) }
+        })
+        session.Start()
+    }
+
+    fn keepClipboard(self, value String) void {
+        self.cell.Edit(fn(&data windowData) void capture(value) { data.lastClipboard = text.Copy(value) })
+    }
+
+    fn sessionReady(self, session remote.RemoteSession, item connection) void {
+        const password = self.pendingPassword()
+        const keep = cells.Read(self.cell, fn(data windowData) bool { data.rememberPending && data.pendingPassword.IsSome() })
+        if keep { storePassword(item, password) }
+        self.setPending(.None, false)
+        const data = item.data()
+        self.statusBox.SetVisible(false)
+        self.display.SetSession(session)
+        self.display.SetFit(data.fit)
+        self.display.SetResizeRemote(data.resizeRemote)
+        self.syncFit()
+        self.showPage("session")
+        discard self.display.Native.GrabFocus()
+        self.inhibitShortcuts(true)
+        self.pushClipboard()
+    }
+
+    fn sessionClosed(self, session remote.RemoteSession, fault values.Fault) void {
+        self.inhibitShortcuts(false)
+        self.saveThumbnail(session)
+        self.display.SetSession(remote.NoRemoteSession())
+        self.setSession(remote.NoRemoteSession())
+        self.setProblem(fault.Message)
+        if fault.IsNull() {
+            if self.isFullscreen() { self.window.Window.Unfullscreen() }
+            self.showPage(self.homePage())
+            return
+        }
+        const refused = fault.Matches(remote.SessionAuthFailed())
+        if fault.Matches(remote.SessionUntrusted()) && session.PendingFingerprint() != "" {
+            self.askTrust(self.current(), session.PendingFingerprint())
+            return
+        }
+        if refused && !self.current().IsNull() {
+            forgetPassword(self.current().key())
+            self.setPending(.None, false)
+        }
+        var title = tr("Could Not Connect")
+        if refused {
+            title = tr("Wrong Password")
+        } else {
+            if session.Width() > 0 && session.Texture().IsSome() { title = tr("Connection Lost") }
+        }
+        self.showStatus(false, title, fault.Message, true)
+        self.showPage("session")
+    }
+
+    fn showStatus(self, busy bool, title String, detail String, retry bool) void {
+        self.statusBox.SetVisible(true)
+        self.spinner.SetSpinning(busy)
+        self.spinner.SetVisible(busy)
+        self.statusTitle.SetLabel(title)
+        self.statusDetail.SetLabel(detail)
+        self.statusPrimary.SetVisible(retry)
+        self.statusBack.SetLabel(if retry { tr("Back") } else { tr("Cancel") })
+    }
+
+    fn endSession(self) void {
+        const session = self.session()
+        self.setSession(remote.NoRemoteSession())
+        self.inhibitShortcuts(false)
+        if session.IsNull() return
+        self.saveThumbnail(session)
+        self.display.ReleaseAll()
+        self.display.SetSession(remote.NoRemoteSession())
+        session.Stop()
+    }
+
+    fn disconnect(self) void {
+        self.endSession()
+        self.setCurrent(noConnection())
+        if self.isFullscreen() { self.window.Window.Unfullscreen() }
+        self.showPage(self.homePage())
+    }
+
+    fn askCredentials(self, session remote.RemoteSession, wantUser bool, reason String) void {
+        const item = self.current()
+        const known = !item.IsNull()
+        const title = if known { i18n.Fill1(tr("Sign In to %s"), item.title()) } else { tr("Sign In") }
+        var asked = text.Copy(reason)
+        if asked == "" {
+            asked = if wantUser { tr("Enter the user name and password for the remote computer.") } else { tr("Enter the password for the remote computer.") }
+        }
+        const dialog = sinty.NewConfirmDialog(self.window.Window, title, "dialog-password-symbolic", asked, tr("Sign In"), .Suggested)
+        const group = sinty.NewPreferencesGroup("")
+        const user = sinty.NewEntryRow(tr("User Name"), session.Username())
+        const domain = sinty.NewEntryRow(tr("Domain"), session.Domain())
+        const password = sinty.NewPasswordRow(tr("Password"), "")
+        const remember = sinty.NewSwitchRow(tr("Remember Password"), "", true)
+        if wantUser { group.AddRow(user.Row) }
+        if wantUser && isRdpSession(session) { group.AddRow(domain.Row) }
+        group.AddRow(password.Row)
+        group.AddRow(remember.AsWidget())
+        dialog.CustomArea().Append(group.Root)
+        dialog.SetPrimarySensitive(false)
+        password.OnChanged(fn() void capture(dialog, password) { dialog.SetPrimarySensitive(password.Text() != "") })
+        password.OnEntryActivated(fn() void capture(dialog, password) {
+            if password.Text() == "" return
+            sinty.AnswerConfirmDialog(dialog.Dialog.Window, .Primary)
+            dialog.CloseDialog()
+        })
+        const place = if known { item.address() } else { "" }
+        self.showStatus(true, tr("Waiting for Sign In"), place, false)
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, session, item, wantUser, user, domain, password, remember) {
+            if !self.session().Same(session) return
+            if answer != .Primary {
+                self.disconnect()
+                return
+            }
+            self.signIn(session, item, wantUser, cells.Strip(user.Text()), cells.Strip(domain.Text()), password.Text(), remember.Active())
+        })
+        dialog.Present()
+        if wantUser && session.Username() == "" {
+            discard user.GrabFocus()
+        } else {
+            discard password.GrabFocus()
+        }
+    }
+
+    fn signIn(self, session remote.RemoteSession, item connection, wantUser bool, user String, domain String, password String, keep bool) void {
+        const known = !item.IsNull()
+        if known && wantUser {
+            const data = item.data()
+            if user != data.username || domain != data.domain {
+                item.change(fn(&data connectionData) void capture(user, domain) {
+                    data.username = text.Copy(user)
+                    data.domain = text.Copy(domain)
+                })
+                self.kept.put(item)
+            }
+        }
+        self.setPending(.Some(text.Copy(password)), keep)
+        const title = if known { item.title() } else { session.Host() }
+        self.showStatus(true, i18n.Fill1(tr("Connecting to %s"), title), if known { item.address() } else { "" }, false)
+        session.ProvideCredentials(if user != "" { text.Copy(user) } else { session.Username() }, password, domain)
+    }
+
+    fn askTrust(self, item connection, fingerprint String) void {
+        if item.IsNull() return
+        const changed = item.data().fingerprint != ""
+        const title = if changed { i18n.Fill1(tr("The Identity of %s Has Changed"), item.title()) } else { i18n.Fill1(tr("Trust %s?"), item.title()) }
+        const icon = if changed { "dialog-warning-symbolic" } else { "security-medium-symbolic" }
+        const detail = if changed {
+            tr("The remote computer's certificate changed since the last connection. Continue only if you know why.")
+        } else {
+            tr("First connection to this computer. Check that the fingerprint matches the one on the remote computer.")
+        }
+        const style sinty.ConfirmActionStyle = if changed { .Destructive } else { .Suggested }
+        const dialog = sinty.NewConfirmDialog(self.window.Window, title, icon, detail, tr("Trust and Connect"), style)
+        const label = sit.NewLabel(fingerprint)
+        label.AddCssClass("monospace")
+        label.AddCssClass("conn-fingerprint")
+        label.SetWrap(true)
+        label.SetWrapMode(.Char)
+        label.SetMaxWidthChars(36)
+        label.SetSelectable(true)
+        label.SetJustify(.Center)
+        dialog.CustomArea().Append(label)
+        self.showStatus(false, tr("Waiting for Confirmation"), item.address(), false)
+        const trusted = text.Copy(fingerprint)
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, item, trusted) {
+            if answer != .Primary {
+                self.disconnect()
+                return
+            }
+            item.change(fn(&data connectionData) void capture(trusted) { data.fingerprint = text.Copy(trusted) })
+            self.kept.put(item)
+            self.connect(item, true)
+        })
+        dialog.Present()
+    }
+
+    fn toggleFit(self) void {
+        const item = self.current()
+        if item.IsNull() return
+        item.change(fn(&data connectionData) void { data.fit = !data.fit })
+        self.kept.put(item)
+        self.display.SetFit(item.data().fit)
+        self.syncFit()
+    }
+
+    fn toggleViewOnly(self) void {
+        const session = self.session()
+        if session.IsNull() return
+        const only = !session.ViewOnly()
+        session.SetViewOnly(only)
+        const item = self.current()
+        if !item.IsNull() {
+            item.change(fn(&data connectionData) void capture(only) { data.viewOnly = only })
+            self.kept.put(item)
+        }
+        self.window.SetToggle("view-only", only)
+        self.showToast(if only { tr("View only") } else { tr("You can control the computer") })
+    }
+
+    fn syncFit(self) void {
+        const fit = self.display.Fit()
+        self.window.SetToggle("fit", fit)
+        self.fitBubble.SetIconName(if fit { "zoom-original-symbolic" } else { "zoom-fit-best-symbolic" })
+        self.fitBubble.SetTooltipText(if fit { tr("Show at Original Size") } else { tr("Fit to Window") })
+        const policy sit.PolicyType = if fit { .Never } else { .Automatic }
+        self.scroll.SetPolicy(policy, policy)
+    }
+
+    fn sendCombo(self, keys [u32]) void {
+        const session = self.session()
+        if !session.IsNull() { session.SendCombo(keys) }
+    }
+
+    fn addKeys(self, menu sinty.ContextMenu, label String, first u32, second u32, third u32) void {
+        menu.AddItem(label, "", fn() void capture(self, first, second, third) {
+            if third != 0 {
+                self.sendCombo([first, second, third])
+                return
+            }
+            if second != 0 {
+                self.sendCombo([first, second])
+                return
+            }
+            self.sendCombo([first])
+        })
+    }
+
+    fn keysMenu(self) void {
+        const session = self.session()
+        if session.IsNull() return
+        const menu = sinty.NewContextMenu(self.keysBubble)
+        self.addKeys(menu, "Ctrl+Alt+Del", sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete())
+        self.addKeys(menu, "Ctrl+Alt+Backspace", sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace())
+        self.addKeys(menu, tr("Super"), sit.KeySuper_L(), 0, 0)
+        self.addKeys(menu, tr("Print Screen"), sit.KeyPrint(), 0, 0)
+        self.addKeys(menu, "Alt+Tab", sit.KeyAlt_L(), sit.KeyTab(), 0)
+        self.addKeys(menu, "Alt+F4", sit.KeyAlt_L(), sit.KeyF4(), 0)
+        menu.AddSeparator()
+        const only = session.ViewOnly()
+        menu.AddItem(if only { tr("Allow Control") } else { tr("View Only") }, if only { "input-mouse-symbolic" } else { "view-reveal-symbolic" },
+            fn() void capture(self) { self.toggleViewOnly() })
+        menu.Popup()
+    }
+
+    /// Gives the shortcuts of the desktop to the remote computer while a session is shown.
+    fn inhibitShortcuts(self, on bool) void {
+        const surface = self.window.Window.GetSurface() else { return }
+        const toplevel = surface.AsToplevel() else { return }
+        const already = cells.Change(self.cell, fn(&data windowData) bool capture(on) {
+            const before = data.inhibiting
+            data.inhibiting = on
+            before
+        })
+        if already == on return
+        if on {
+            toplevel.InhibitSystemShortcuts()
+            return
+        }
+        toplevel.RestoreSystemShortcuts()
+    }
+
+    /// Sends the text of the clipboard to the remote computer when it changed.
+    fn pushClipboard(self) void {
+        if !self.sessionLive() return
+        const session = self.session()
+        self.display.Native.GetClipboard().ReadTextAsync(.None, fn(clipboard sit.Clipboard, $result sit.ClipboardReadResult) void capture(self, session) {
+            const found = clipboard.ReadTextFinish($result) else { return }
+            const known = cells.Read(self.cell, fn(data windowData) bool capture(found) { data.lastClipboard == found })
+            if known || !self.session().Same(session) return
+            self.keepClipboard(found)
+            session.SendClipboard(found)
+        })
+    }
+
+    fn saveThumbnail(self, session remote.RemoteSession) void {
+        const item = self.current()
+        if item.IsNull() return
+        const texture = session.Texture() else { return }
+        const width = 464
+        const height = rounded(num.Real(texture.GetHeight()) * num.Real(width) / num.Real(texture.GetWidth()))
+        const small = texture.Scaled(width, larger(height, 1)) else { return }
+        const path = thumbnailPath(item.key())
+        discard gio.MkdirWithParents(values.DirectoryName(path), 448)
+        if !small.SaveToPng(path) { warn("the picture of " + item.title() + " was not saved") }
+        self.rebuild()
+    }
+
+    fn screenshot(self) void {
+        const session = self.session()
+        if session.IsNull() return
+        const texture = session.Texture() else { return }
+        const pictures = cells.Or(gio.GetUserSpecialDir(.Pictures), values.HomeDirectory())
+        const folder = values.JoinPath([pictures, "Screenshots"])
+        discard gio.MkdirWithParents(folder, 493)
+        const item = self.current()
+        const name = if item.IsNull() { session.Host() } else { cells.Replace(item.title(), "/", "-") }
+        const path = values.JoinPath([folder, name + " " + stampNow() + ".png"])
+        if texture.SaveToPng(path) {
+            self.showToast(i18n.Fill1(tr("Screenshot saved in %s"), values.BaseName(folder)))
+            return
+        }
+        self.showToast(tr("Couldn't save the screenshot"))
+    }
+
+    fn toastLabel(self) sit.Label {
+        const known = cells.Read(self.cell, fn(data windowData) Option<sit.Label> { data.toast })
+        match known {
+            Some(found): { return found }
+            None: {}
+        }
+        const label = sit.NewLabel("")
+        label.AddCssClass("conn-toast")
+        label.SetHalign(.Center)
+        label.SetValign(.End)
+        label.SetMarginBottom(28)
+        label.SetCanTarget(false)
+        self.overlay.AddOverlay(label)
+        self.cell.Edit(fn(&data windowData) void capture(label) { data.toast = .Some(label) })
+        label
+    }
+
+    fn showToast(self, message String) void {
+        const label = self.toastLabel()
+        label.SetLabel(message)
+        label.SetVisible(true)
+        self.dropToastTimer()
+        const kept = self.cell.Clone()
+        const source = sit.AddTimeout(sit.PriorityDefault(), 2500, fn() bool capture(label, kept) {
+            kept.Edit(fn(&data windowData) void { data.toastSource = 0 })
+            label.SetVisible(false)
+            false
+        })
+        self.cell.Edit(fn(&data windowData) void capture(source) { data.toastSource = source })
+    }
+
+    fn dropToastTimer(self) void {
+        const source = cells.Change(self.cell, fn(&data windowData) u32 {
+            const running = data.toastSource
+            data.toastSource = 0
+            running
+        })
+        if source != 0 { discard sit.RemoveSource(source) }
+    }
+
+    fn openFile(self) void {
+        const chooser = sit.NewFileDialog()
+        chooser.SetTitle(tr("Open a Connection File"))
+        const filter = sit.NewFileFilter()
+        filter.SetName(tr("Connection Files"))
+        filter.AddSuffix("rdp")
+        filter.AddSuffix("vnc")
+        filter.AddMimeType("application/x-rdp")
+        chooser.SetFilters([filter])
+        chooser.OpenAsync(.Some(self.window.Window), .None, fn(asked sit.FileDialog, $result sit.FileDialogResult) void capture(self) {
+            const chosen = asked.OpenFinish($result) else problem {
+                discard problem
+                return
+            }
+            self.openTarget(chosen)
+        })
+    }
+
+    /// Opens a connection file or a vnc or rdp address.
+    fn openTarget(self, target String) void {
+        const scheme = cells.OrEmpty(gio.UriPeekScheme(target))
+        var found Option<connection> = .None
+        if scheme == "vnc" || scheme == "rdp" {
+            match parseAddress(target, "vnc") {
+                Some(place): { found = .Some(findOrMake(self.kept, place, "", "")) }
+                None: {}
+            }
+        } else {
+            found = loadConnectionFile(filePath(target), self.kept)
+        }
+        match found {
+            Some(item): { self.connect(item, true) }
+            None: {
+                const dialog = sinty.NewConfirmDialog(self.window.Window, tr("Could Not Open"), "dialog-error-symbolic",
+                    i18n.Fill1(tr("%s is not a supported connection file."), values.BaseName(filePath(target))), tr("OK"), .Suggested)
+                dialog.Present()
+            }
+        }
+    }
+
+    fn saveMigration(self) sinty.Variant {
+        const live = self.stack.GetVisibleChildName() == "session" && !self.current().IsNull()
+        var kept = sinty.NewVariantBuilder("a{sv}")
+        kept.AddEntry("connection", sinty.VariantText(if live { self.current().key() } else { "" }))
+        kept.End()
+    }
+
+    fn restoreMigration(self, data sinty.Variant) void {
+        match self.kept.find(data.LookupText("connection", "")) {
+            Some(item): { self.connect(item, false) }
+            None: {}
+        }
+    }
+}
+
+fn larger(first i32, second i32) i32 { if first > second { first } else { second } }
+
+fn whole(value f64) i32 { num.IntOf(num.LongOfReal(value)) }
+
+fn rounded(value f64) i32 { whole(value + 0.5) }
+
+fn sessionCommands() [6]String {
+    ["fullscreen", "fit", "view-only", "screenshot", "send-ctrl-alt-del", "send-ctrl-alt-backspace"]
+}
+
+fn filePath(target String) String {
+    if !text.StartsWith(target, "file://") return text.Copy(target)
+    const read = gio.FilenameFromUri(target) else { return text.Copy(target) }
+    read.Filename
+}
+
+fn stampNow() String {
+    const now = gio.NewDateTimeNowLocal() else { return format.I64(values.RealMicros() / 1000000) }
+    const shown = now.Format("%Y-%m-%d %H-%M-%S") else { return format.I64(values.RealMicros() / 1000000) }
+    shown
+}
+
+fn newGrid() sit.FlowBox {
+    const grid = sit.NewFlowBox()
+    grid.SetSelectionMode(.None)
+    grid.SetActivateOnSingleClick(true)
+    grid.SetHomogeneous(true)
+    grid.SetMinChildrenPerLine(1)
+    grid.SetMaxChildrenPerLine(5)
+    grid.SetColumnSpacing(20)
+    grid.SetRowSpacing(24)
+    grid.SetValign(.Start)
+    grid.SetHalign(.Center)
+    grid.SetMarginTop(24)
+    grid.SetMarginBottom(32)
+    grid.SetMarginStart(32)
+    grid.SetMarginEnd(32)
+    grid
+}
+
+fn centeredLabel(class String) sit.Label {
+    const label = sit.NewLabel("")
+    label.AddCssClass(class)
+    label.SetWrap(true)
+    label.SetJustify(.Center)
+    label
+}
+
+fn newConnectionsWindow(host sinty.AppHost, kept store) connectionsWindow {
+    const window = host.NewWindow(tr("Connections"), 1100, 720)
+    const stack = sit.NewStack()
+    stack.SetTransitionType(.Crossfade)
+    const welcome = sinty.NewWelcomePage(connectionsId(), tr("Connections"), tr("Control a computer over VNC or RDP."))
+    discard stack.AddNamed(welcome.Root, "welcome")
+
+    const grid = newGrid()
+    const list = sit.NewScrolledWindow()
+    list.SetPolicy(.Never, .Automatic)
+    list.SetChild(grid)
+    sinty.ApplyViewEdge(list)
+    discard stack.AddNamed(list, "list")
+
+    const overlay = sit.NewOverlay()
+    overlay.AddCssClass("conn-stage")
+    const display = remote.NewRemoteDisplay()
+    display.Native.SetHexpand(true)
+    display.Native.SetVexpand(true)
+    const scroll = sit.NewScrolledWindow()
+    scroll.SetChild(display.Native)
+    overlay.SetChild(scroll)
+    const statusBox = sit.NewBox(.Vertical, 12)
+    statusBox.AddCssClass("conn-status")
+    statusBox.SetHalign(.Center)
+    statusBox.SetValign(.Center)
+    const spinner = sit.NewSpinner()
+    spinner.SetSizeRequest(32, 32)
+    statusBox.Append(spinner)
+    const statusTitle = centeredLabel("title-3")
+    statusBox.Append(statusTitle)
+    const statusDetail = centeredLabel("dim-label")
+    statusDetail.SetMaxWidthChars(44)
+    statusBox.Append(statusDetail)
+    const buttons = sit.NewBox(.Horizontal, 12)
+    buttons.SetHalign(.Center)
+    buttons.SetMarginTop(8)
+    const statusBack = sit.NewButtonWithLabel(tr("Cancel"))
+    statusBack.AddCssClass("pill")
+    buttons.Append(statusBack)
+    const statusPrimary = sit.NewButtonWithLabel(tr("Try Again"))
+    statusPrimary.AddCssClass("pill")
+    statusPrimary.AddCssClass("suggested-action")
+    buttons.Append(statusPrimary)
+    statusBox.Append(buttons)
+    overlay.AddOverlay(statusBox)
+    discard stack.AddNamed(overlay, "session")
+    window.SetContent(stack)
+
+    const cell = cells.NewCell<windowData>(windowData {
+        session = remote.NoRemoteSession() current = noConnection() problem = "" pendingPassword = .None rememberPending = false
+        lastClipboard = "" inhibiting = false filter = "" shown = newConnections() toast = .None toastSource = 0
+    })
+    const awaited = cells.NewCell<Option<connectionsWindow>>(.None)
+    const addBubble = window.AddBubbleIcon("list-add-symbolic", tr("New Connection"), fn() void capture(awaited) {
+        withWindow(awaited, fn(shown connectionsWindow) void { shown.editConnection(noConnection(), "") })
+    })
+    const searchBubble = window.AddBubbleSearch(tr("Search Connections"), fn(typed String) void capture(cell, grid) {
+        const wanted = values.Down(cells.Strip(typed))
+        cell.Edit(fn(&data windowData) void capture(wanted) { data.filter = text.Copy(wanted) })
+        grid.InvalidateFilter()
+    })
+    const backBubble = window.AddBubbleIcon("go-previous-symbolic", tr("Disconnect"), fn() void capture(awaited) {
+        withWindow(awaited, fn(shown connectionsWindow) void { shown.disconnect() })
+    })
+    const fitBubble = window.AddBubbleIcon("zoom-original-symbolic", tr("Show at Original Size"), fn() void capture(awaited) {
+        withWindow(awaited, fn(shown connectionsWindow) void { shown.toggleFit() })
+    })
+    const keysBubble = window.AddBubbleIcon("input-keyboard-symbolic", tr("Send Keys"), fn() void capture(awaited) {
+        withWindow(awaited, fn(shown connectionsWindow) void { shown.keysMenu() })
+    })
+    const cameraBubble = window.AddBubbleIcon("camera-photo-symbolic", tr("Take a Screenshot"), fn() void capture(awaited) {
+        withWindow(awaited, fn(shown connectionsWindow) void { shown.screenshot() })
+    })
+    const native = window.Window
+    const fullBubble = window.AddBubbleIcon("view-fullscreen-symbolic", tr("Fullscreen"), fn() void capture(native) {
+        if native.IsFullscreen() {
+            native.Unfullscreen()
+            return
+        }
+        native.Fullscreen()
+    })
+    const made = connectionsWindow {
+        window = window kept = kept.Clone() cell = cell stack = stack grid = grid overlay = overlay display = display scroll = scroll
+        statusBox = statusBox spinner = spinner statusTitle = statusTitle statusDetail = statusDetail statusPrimary = statusPrimary
+        statusBack = statusBack addBubble = addBubble searchBubble = searchBubble backBubble = backBubble fitBubble = fitBubble
+        keysBubble = keysBubble cameraBubble = cameraBubble fullBubble = fullBubble
+    }
+    const shared = made.Clone()
+    awaited.Edit(fn(&held Option<connectionsWindow>) void capture(shared) { held = .Some(shared.Clone()) })
+    welcome.AddAction("computer", tr("New Connection"), tr("Enter the address of a computer"), fn() void capture(made) { made.editConnection(noConnection(), "") })
+    welcome.AddAction("folder-open", tr("Open a Connection File"), tr("Use a .rdp or .vnc file"), fn() void capture(made) { made.openFile() })
+    followWindow(made)
+    addWindowCommands(made)
+    const changes = kept.onChanged(fn() void capture(made) { made.rebuild() })
+    const signal = kept.changed.Clone()
+    discard native.OnCloseRequest(fn() bool capture(made) {
+        if !made.session().IsNull() { made.endSession() }
+        false
+    })
+    discard native.OnDestroy(fn() void capture(made, signal, changes, awaited) {
+        signal.Disconnect(changes)
+        made.dropToastTimer()
+        awaited.Edit(fn(&held Option<connectionsWindow>) void { held = .None })
+    })
+    made.rebuild()
+    made
+}
+
+fn copyWindow(held Option<connectionsWindow>) Option<connectionsWindow> {
+    match held {
+        Some(found): .Some(found.Clone())
+        None: .None
+    }
+}
+
+fn withWindow(awaited cells.Cell<Option<connectionsWindow>>, use fn(connectionsWindow) void) void {
+    const found = cells.Read(awaited, copyWindow) else { return }
+    use(found)
+}
+
+fn followWindow(made connectionsWindow) void {
+    const native = made.window.Window
+    made.grid.SetFilterFunc(fn(child sit.FlowBoxChild) bool capture(made) { made.matches(made.cardAt(child.GetIndex())) })
+    discard made.grid.OnChildActivated(fn(child sit.FlowBoxChild) void capture(made) {
+        const item = made.cardAt(child.GetIndex())
+        if !item.IsNull() { made.connect(item, true) }
+    })
+    discard made.statusBack.OnClicked(fn() void capture(made) { made.disconnect() })
+    discard made.statusPrimary.OnClicked(fn() void capture(made) {
+        const item = made.current()
+        if !item.IsNull() { made.connect(item, true) }
+    })
+    discard native.OnNotify("fullscreened", fn() void capture(made) {
+        const full = made.isFullscreen()
+        made.fullBubble.SetIconName(if full { "view-restore-symbolic" } else { "view-fullscreen-symbolic" })
+        made.fullBubble.SetTooltipText(if full { tr("Leave Fullscreen") } else { tr("Fullscreen") })
+    })
+    discard native.OnNotify("is-active", fn() void capture(made, native) {
+        if native.IsActive() {
+            made.pushClipboard()
+            return
+        }
+        made.display.ReleaseAll()
+    })
+    const clipboard = made.display.Native.GetClipboard()
+    const changes = clipboard.OnChanged(fn() void capture(made, clipboard) {
+        if !clipboard.IsLocal() { made.pushClipboard() }
+    })
+    discard native.OnDestroy(fn() void capture(changes) { changes.Cancel() })
+}
+
+fn addWindowCommands(made connectionsWindow) void {
+    const window = made.window
+    window.AddCommand("find", fn() void capture(made) { made.searchBubble.GrabFocusEntry() })
+    window.AddCommand("new", fn() void capture(made) { made.editConnection(noConnection(), "") })
+    window.AddCommand("open", fn() void capture(made) { made.openFile() })
+    window.AddCommand("fullscreen", fn() void capture(made) {
+        if made.isFullscreen() {
+            made.window.Window.Unfullscreen()
+            return
+        }
+        if !made.session().IsNull() { made.window.Window.Fullscreen() }
+    })
+    window.AddCommand("disconnect", fn() void capture(made) { made.disconnect() })
+    window.AddCommand("close", fn() void capture(made) { made.window.Window.Close() })
+    window.AddToggleCommand("fit", true, fn(on bool) void capture(made) {
+        discard on
+        made.toggleFit()
+    })
+    window.AddToggleCommand("view-only", false, fn(on bool) void capture(made) {
+        discard on
+        made.toggleViewOnly()
+    })
+    window.AddCommand("screenshot", fn() void capture(made) { made.screenshot() })
+    window.AddCommand("send-ctrl-alt-del", fn() void capture(made) {
+        made.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyDelete()])
+    })
+    window.AddCommand("send-ctrl-alt-backspace", fn() void capture(made) {
+        made.sendCombo([sit.KeyControl_L(), sit.KeyAlt_L(), sit.KeyBackSpace()])
+    })
+}

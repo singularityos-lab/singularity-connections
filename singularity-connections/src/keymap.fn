@@ -1,0 +1,59 @@
+package main
+
+import sit
+
+/// The scan code a remote Windows computer expects for a key of the keyboard.
+fn scancodeFromEvdev(code u32) u32 {
+    if code >= 1 && code <= 83 return code
+    if code >= 86 && code <= 88 return code
+    if code == 96 return 284
+    if code == 97 return 285
+    if code == 98 return 309
+    if code == 99 return 311
+    if code == 100 return 312
+    if code == 102 return 327
+    if code == 103 return 328
+    if code == 104 return 329
+    if code == 105 return 331
+    if code == 106 return 333
+    if code == 107 return 335
+    if code == 108 return 336
+    if code == 109 return 337
+    if code == 110 return 338
+    if code == 111 return 339
+    if code == 119 return 69
+    if code == 125 return 347
+    if code == 126 return 348
+    if code == 127 return 349
+    0
+}
+
+/// The scan code of a key known only by its symbol.
+fn scancodeFromKeyval(key u32) u32 {
+    if key == sit.KeyControl_L() return 29
+    if key == sit.KeyControl_R() return 285
+    if key == sit.KeyAlt_L() return 56
+    if key == sit.KeyAlt_R() return 312
+    if key == sit.KeyShift_L() return 42
+    if key == sit.KeyShift_R() return 54
+    if key == sit.KeySuper_L() return 347
+    if key == sit.KeyDelete() return 339
+    if key == sit.KeyBackSpace() return 14
+    if key == sit.KeyTab() return 15
+    if key == sit.KeyEscape() return 1
+    if key == sit.KeyReturn() return 28
+    if key == sit.KeyPrint() return 311
+    if key == sit.KeyF1() return 59
+    if key == sit.KeyF2() return 60
+    if key == sit.KeyF3() return 61
+    if key == sit.KeyF4() return 62
+    if key == sit.KeyF5() return 63
+    if key == sit.KeyF6() return 64
+    if key == sit.KeyF7() return 65
+    if key == sit.KeyF8() return 66
+    if key == sit.KeyF9() return 67
+    if key == sit.KeyF10() return 68
+    if key == sit.KeyF11() return 87
+    if key == sit.KeyF12() return 88
+    0
+}

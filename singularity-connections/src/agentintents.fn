@@ -1,0 +1,291 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.jsondoc as json
+import sit
+import sit.gio as gio
+import std.text
+
+/// Why an intent cannot be answered.
+struct intentProblem {
+    kind sinty.IntentFailure
+    message String
+}
+
+fn wishesOf(call sinty.AgentCall) json.Object {
+    const read = json.FromText(call.Arguments) else { return json.NewObject() }
+    if read.GetNodeType() != .Object return json.NewObject()
+    read.GetObject()
+}
+
+fn wish(wishes json.Object, key String) String { cells.Strip(wishes.GetStringMemberWithDefault(key, "")) }
+
+fn refuse(call sinty.AgentCall, problem intentProblem) void { sinty.FailIntent(call, problem.kind, problem.message) }
+
+/// Finds a connection by its id, its exact name or address, or a part of its name that no other has.
+fn findWanted(wanted String) Result<connection, intentProblem> {
+    if wanted == "" return .Err(intentProblem { kind = .InvalidArgument message = "give the connection id or name from connections_list" })
+    const kept = connectionStore()
+    match kept.find(wanted) {
+        Some(found): { return .Ok(found) }
+        None: {}
+    }
+    const folded = gio.Utf8Casefold(wanted)
+    for item in kept.items.Items() {
+        const data = item.data()
+        const same = gio.Utf8Casefold(data.title()) == folded || gio.Utf8Casefold(data.address()) == folded || gio.Utf8Casefold(data.host) == folded
+        if same return .Ok(item)
+    }
+    var hit = noConnection()
+    for item in kept.items.Items() {
+        if !text.Contains(gio.Utf8Casefold(item.title()), folded) continue
+        if !hit.IsNull() {
+            return .Err(intentProblem { kind = .InvalidArgument message = wanted + " matches more than one connection; use the id" })
+        }
+        hit = item.Clone()
+    }
+    if !hit.IsNull() return .Ok(hit)
+    .Err(intentProblem { kind = .NotFound message = "no saved connection " + wanted + "; see connections_list" })
+}
+
+fn usedAt(seconds i64) String {
+    const moment = gio.NewDateTimeFromUnixLocal(seconds) else { return "" }
+    const shown = moment.FormatIso8601() else { return "" }
+    shown
+}
+
+fn describeSaved(item connection) json.Object {
+    const data = item.data()
+    const object = json.NewObject()
+    object.SetStringMember("id", data.id)
+    object.SetStringMember("name", data.title())
+    object.SetStringMember("protocol", data.protocol)
+    object.SetStringMember("address", data.address())
+    if data.username != "" { object.SetStringMember("username", data.username) }
+    if data.domain != "" { object.SetStringMember("domain", data.domain) }
+    if data.viewOnly { object.SetBooleanMember("view_only", true) }
+    if data.lastUsed > 0 { object.SetStringMember("last_used", usedAt(data.lastUsed)) }
+    object
+}
+
+/// Reads the connection again from its file, to prove that a change was written.
+fn savedAgain(id String) Option<connection> { openStore(storePath()).find(id) }
+
+fn liveWindow() Option<connectionsWindow> {
+    const shown = currentWindow() else { return .None }
+    if shown.sessionConnection().IsNone() return .None
+    .Some(shown)
+}
+
+fn answer(call sinty.AgentCall, object json.Object) void { sinty.ReplyIntent(call, json.ToString(json.ObjectNode(object), false)) }
+
+fn applyPlace(item connection, wishes json.Object) Result<void, intentProblem> {
+    const given = wish(wishes, "address")
+    const protocol = wish(wishes, "protocol")
+    if given != "" {
+        const place = parseAddress(given, if protocol == "rdp" { "rdp" } else { item.data().protocol }) else {
+            return .Err(intentProblem { kind = .InvalidArgument message = given + " is not a remote desktop address" })
+        }
+        item.change(fn(&data connectionData) void capture(place) {
+            data.protocol = text.Copy(place.protocol)
+            data.host = text.Copy(place.host)
+            data.port = place.port
+        })
+        return .Ok
+    }
+    if protocol == "" return .Ok
+    if protocol != "vnc" && protocol != "rdp" return .Err(intentProblem { kind = .InvalidArgument message = "protocol is vnc or rdp" })
+    item.change(fn(&data connectionData) void capture(protocol) {
+        if data.port == defaultPort(data.protocol) { data.port = defaultPort(protocol) }
+        data.protocol = text.Copy(protocol)
+    })
+    .Ok
+}
+
+fn applyWishes(item connection, wishes json.Object) Result<void, intentProblem> {
+    applyPlace(item, wishes) else problem { return .Err(problem) }
+    item.change(fn(&data connectionData) void capture(wishes) {
+        if wishes.HasMember("name") { data.name = wish(wishes, "name") }
+        if wishes.HasMember("username") { data.username = wish(wishes, "username") }
+        if wishes.HasMember("domain") { data.domain = wish(wishes, "domain") }
+        if wishes.HasMember("view_only") { data.viewOnly = wishes.GetBooleanMember("view_only") }
+    })
+    .Ok
+}
+
+fn answerList(call sinty.AgentCall) void {
+    const list = json.NewArray()
+    for item in connectionStore().sorted().Items() { list.AddObjectElement(describeSaved(item)) }
+    const object = json.NewObject()
+    object.SetArrayMember("connections", list)
+    match liveWindow() {
+        Some(shown): {
+            object.SetStringMember("open", shown.current().key())
+            object.SetStringMember("state", if shown.sessionLive() { "connected" } else { "connecting" })
+        }
+        None: {}
+    }
+    answer(call, object)
+}
+
+fn answerAdd(call sinty.AgentCall) void {
+    const wishes = wishesOf(call)
+    const kept = connectionStore()
+    const item = newConnection(emptyConnection())
+    if wish(wishes, "protocol") == "rdp" { item.change(fn(&data connectionData) void { data.protocol = "rdp" }) }
+    applyWishes(item, wishes) else problem {
+        refuse(call, problem)
+        return
+    }
+    const made = item.data()
+    for known in kept.items.Items() {
+        const data = known.data()
+        const same = data.protocol == made.protocol && data.host == made.host && data.port == made.port && data.username == made.username
+        if same {
+            sinty.FailIntent(call, .Exists, made.address() + " is already saved as " + data.title())
+            return
+        }
+    }
+    kept.put(item)
+    if savedAgain(item.key()).IsNone() {
+        sinty.FailIntent(call, .Failed, "the connection was not saved")
+        return
+    }
+    const object = json.NewObject()
+    object.SetObjectMember("saved", describeSaved(item))
+    object.SetStringMember("undo", "connections_remove with connection " + item.key())
+    answer(call, object)
+}
+
+fn answerEdit(call sinty.AgentCall) void {
+    const wishes = wishesOf(call)
+    const item = findWanted(wish(wishes, "connection")) else problem {
+        refuse(call, problem)
+        return
+    }
+    const before = item.data()
+    const changed = item.copy()
+    applyWishes(changed, wishes) else problem {
+        refuse(call, problem)
+        return
+    }
+    connectionStore().put(changed)
+    const written = match savedAgain(changed.key()) {
+        Some(found): found.address() == changed.address() && found.title() == changed.title()
+        None: false
+    }
+    if !written {
+        sinty.FailIntent(call, .Failed, "the change was not saved")
+        return
+    }
+    const object = json.NewObject()
+    object.SetObjectMember("saved", describeSaved(changed))
+    object.SetStringMember("undo", "connections_edit with connection " + before.id + ", name \"" + before.name + "\", address " +
+        before.protocol + "://" + before.address() + ", username \"" + before.username + "\", domain \"" + before.domain +
+        "\", view_only " + (if before.viewOnly { "true" } else { "false" }))
+    answer(call, object)
+}
+
+fn answerRemove(call sinty.AgentCall) void {
+    const item = findWanted(wish(wishesOf(call), "connection")) else problem {
+        refuse(call, problem)
+        return
+    }
+    const id = item.key()
+    const busy = match liveWindow() {
+        Some(shown): shown.current().key() == id
+        None: false
+    }
+    if busy {
+        sinty.FailIntent(call, .Busy, item.title() + " is open; disconnect first")
+        return
+    }
+    connectionStore().remove(item)
+    if savedAgain(id).IsSome() {
+        sinty.FailIntent(call, .Failed, item.title() + " is still saved")
+        return
+    }
+    const object = json.NewObject()
+    object.SetStringMember("removed", item.title())
+    object.SetStringMember("address", item.data().protocol + "://" + item.address())
+    answer(call, object)
+}
+
+fn answerOpen(call sinty.AgentCall) void {
+    const item = findWanted(wish(wishesOf(call), "connection")) else problem {
+        refuse(call, problem)
+        return
+    }
+    connectionsHost().Hold()
+    const shown = mainWindow()
+    shown.connect(item, true)
+    if shown.sessionLive() || shown.problem() != "" {
+        reportOpened(call, shown, item)
+        return
+    }
+    const kept = sinty.KeepAgentCall(call)
+    var turns = 0
+    discard sit.AddTimeout(sit.PriorityDefault(), 250, fn() bool capture($kept, shown, item, var turns) {
+        turns += 1
+        if turns < 60 && !shown.sessionLive() && shown.problem() == "" return true
+        reportOpened(kept, shown, item)
+        false
+    })
+}
+
+fn reportOpened(call sinty.AgentCall, shown connectionsWindow, item connection) void {
+    const object = json.NewObject()
+    object.SetStringMember("connection", item.title())
+    if shown.sessionLive() {
+        object.SetStringMember("state", "connected")
+    } else {
+        if shown.sessionConnection().IsSome() {
+            object.SetStringMember("state", "connecting")
+            object.SetStringMember("note", "the window may be asking the person for a password or to trust the computer")
+        } else {
+            object.SetStringMember("state", "failed")
+            if shown.problem() != "" { object.SetStringMember("error", shown.problem()) }
+        }
+    }
+    object.SetStringMember("undo", "connections_disconnect")
+    answer(call, object)
+    connectionsHost().Release()
+}
+
+fn answerDisconnect(call sinty.AgentCall) void {
+    const shown = liveWindow() else {
+        sinty.FailIntent(call, .NotFound, "no remote desktop is open")
+        return
+    }
+    const item = shown.current()
+    shown.window.RunCommand("disconnect")
+    if shown.sessionConnection().IsSome() {
+        sinty.FailIntent(call, .Failed, item.title() + " did not close")
+        return
+    }
+    const object = json.NewObject()
+    object.SetStringMember("disconnected", item.title())
+    object.SetStringMember("undo", "connections_open with connection " + item.key())
+    answer(call, object)
+}
+
+/// Offers what Connections can do to the assistants of the desktop.
+fn installIntents(host sinty.AppHost) void {
+    host.AddIntent("connections_list", "The saved remote desktops (VNC and RDP), most recently used first, and which one is open now.",
+        "{\"type\":\"object\",\"properties\":{}}", .Read, fn(call sinty.AgentCall) void { answerList(call) })
+    host.AddIntent("connections_add", "Save a remote desktop. The address is host, host:port or vnc:// or rdp:// form. Passwords are never given here: the window asks the person when connecting.",
+        "{\"type\":\"object\",\"properties\":{\"address\":{\"type\":\"string\"},\"protocol\":{\"type\":\"string\",\"enum\":[\"vnc\",\"rdp\"]},\"name\":{\"type\":\"string\"},\"username\":{\"type\":\"string\"},\"domain\":{\"type\":\"string\"},\"view_only\":{\"type\":\"boolean\"}},\"required\":[\"address\"]}",
+        .Undoable, fn(call sinty.AgentCall) void { answerAdd(call) })
+    host.AddIntent("connections_edit", "Change a saved remote desktop: its name, address, protocol, user name, domain or view only.",
+        "{\"type\":\"object\",\"properties\":{\"connection\":{\"type\":\"string\"},\"address\":{\"type\":\"string\"},\"protocol\":{\"type\":\"string\",\"enum\":[\"vnc\",\"rdp\"]},\"name\":{\"type\":\"string\"},\"username\":{\"type\":\"string\"},\"domain\":{\"type\":\"string\"},\"view_only\":{\"type\":\"boolean\"}},\"required\":[\"connection\"]}",
+        .Undoable, fn(call sinty.AgentCall) void { answerEdit(call) })
+    host.AddIntent("connections_remove", "Delete a saved remote desktop and the password remembered for it.",
+        "{\"type\":\"object\",\"properties\":{\"connection\":{\"type\":\"string\"}},\"required\":[\"connection\"]}",
+        .Irreversible, fn(call sinty.AgentCall) void { answerRemove(call) })
+    host.AddIntent("connections_open", "Open a saved remote desktop in the Connections window. The person sees it and enters any password themselves.",
+        "{\"type\":\"object\",\"properties\":{\"connection\":{\"type\":\"string\"}},\"required\":[\"connection\"]}",
+        .Undoable, fn(call sinty.AgentCall) void { answerOpen(call) })
+    host.AddIntent("connections_disconnect", "Close the remote desktop that is open now.",
+        "{\"type\":\"object\",\"properties\":{}}", .Undoable, fn(call sinty.AgentCall) void { answerDisconnect(call) })
+}

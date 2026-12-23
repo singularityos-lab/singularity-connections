@@ -1,0 +1,161 @@
+package main
+
+import sinty
+import sinty.cells
+import sinty.i18n as i18n
+import sinty.values
+import sit
+import std.format
+import std.text
+
+/// The rows of the dialog that adds or changes a connection.
+struct editRows {
+    dialog sinty.ConfirmDialog
+    protocols sinty.Switcher
+    protocol cells.Cell<String>
+    setting cells.Cell<bool>
+    place sinty.EntryRow
+    name sinty.EntryRow
+    user sinty.EntryRow
+    domain sinty.EntryRow
+    resize sinty.SwitchRow
+    viewOnly sinty.SwitchRow
+    hint sit.Label
+
+    fn Clone(self) editRows {
+        editRows {
+            dialog = self.dialog protocols = self.protocols protocol = self.protocol.Clone() setting = self.setting.Clone()
+            place = self.place name = self.name user = self.user domain = self.domain resize = self.resize viewOnly = self.viewOnly
+            hint = self.hint
+        }
+    }
+
+    fn chosen(self) String { cells.Read(self.protocol, fn(held String) String { text.Copy(held) }) }
+
+    fn choose(self, name String) void { self.protocol.Edit(fn(&held String) void capture(name) { held = text.Copy(name) }) }
+
+    fn quiet(self) bool { cells.Read(self.setting, fn(held bool) bool { held }) }
+
+    fn setQuiet(self, on bool) void { self.setting.Edit(fn(&held bool) void capture(on) { held = on }) }
+
+    fn wanted(self) Option<address> { parseAddress(self.place.Text(), self.chosen()) }
+
+    fn validate(self) void {
+        const typed = cells.Strip(self.place.Text())
+        const scheme = cells.IndexOf(typed, "://", 0)
+        if scheme > 0 {
+            const named = values.Down(cells.Between(typed, 0, scheme))
+            if (named == "vnc" || named == "rdp") && named != self.chosen() {
+                self.choose(named)
+                self.setQuiet(true)
+                self.protocols.SetActive(named)
+                self.setQuiet(false)
+            }
+        }
+        const screen = self.chosen() == "vnc"
+        self.domain.Row.SetVisible(!screen)
+        self.user.Action().SetSubtitle(if screen { tr("Only for servers that ask for one") } else { "" })
+        const found = self.wanted()
+        self.dialog.SetPrimarySensitive(found.IsSome())
+        if typed == "" {
+            self.hint.SetLabel(if screen { tr("For example 192.168.1.20, server:1 or vnc://server:5901") } else { tr("For example office-pc, 10.0.0.5 or rdp://server:3389") })
+            return
+        }
+        match found {
+            Some(place): self.hint.SetLabel(i18n.Fill2(tr("Connects to %s on port %d."), place.host, format.I32(place.port)))
+            None: self.hint.SetLabel(tr("Invalid address."))
+        }
+    }
+
+    fn protocolChosen(self, name String) void {
+        if self.quiet() return
+        self.choose(name)
+        const typed = cells.Strip(self.place.Text())
+        const scheme = cells.IndexOf(typed, "://", 0)
+        if scheme > 0 { self.place.SetText(name + cells.Substring(typed, scheme, -1)) }
+        self.validate()
+    }
+}
+
+methods connectionsWindow {
+    /// Asks for the details of a connection; without one it adds a new one and connects to it.
+    fn editConnection(self, existing connection, initial String) void {
+        const fresh = existing.IsNull()
+        const item = if fresh { newConnection(emptyConnection()) } else { existing.copy() }
+        const data = item.data()
+        const dialog = sinty.NewConfirmDialog(self.window.Window, if fresh { tr("New Connection") } else { tr("Edit Connection") }, "", "",
+            if fresh { tr("Connect") } else { tr("Save") }, .Suggested)
+        dialog.Dialog.Window.SetDefaultSize(440, 0)
+        const area = dialog.CustomArea()
+        const protocols = sinty.NewSegmentedControl()
+        protocols.AddOption("vnc", "VNC")
+        protocols.AddOption("rdp", "RDP")
+        protocols.SetActive(data.protocol)
+        protocols.Root.SetHalign(.Center)
+        area.Append(protocols.Root)
+
+        const group = sinty.NewPreferencesGroup("")
+        var shown = text.Copy(initial)
+        if shown == "" && !fresh { shown = data.address() }
+        const rows = editRows {
+            dialog = dialog protocols = protocols protocol = cells.NewCell<String>(text.Copy(data.protocol)) setting = cells.NewCell<bool>(false)
+            place = sinty.NewEntryRow(tr("Address"), shown) name = sinty.NewEntryRow(tr("Name"), data.name)
+            user = sinty.NewEntryRow(tr("User Name"), data.username) domain = sinty.NewEntryRow(tr("Domain"), data.domain)
+            resize = sinty.NewSwitchRow(tr("Match Window Size"), tr("Resize the remote desktop to the window"), data.resizeRemote)
+            viewOnly = sinty.NewSwitchRow(tr("View Only"), tr("Watch without controlling the computer"), data.viewOnly)
+            hint = sit.NewLabel("")
+        }
+        group.AddRow(rows.place.Row)
+        group.AddRow(rows.name.Row)
+        group.AddRow(rows.user.Row)
+        group.AddRow(rows.domain.Row)
+        area.Append(group.Root)
+        const options = sinty.NewPreferencesGroup("")
+        options.AddRow(rows.resize.AsWidget())
+        options.AddRow(rows.viewOnly.AsWidget())
+        area.Append(options.Root)
+        rows.hint.AddCssClass("dim-label")
+        rows.hint.AddCssClass("caption")
+        rows.hint.SetWrap(true)
+        rows.hint.SetMaxWidthChars(44)
+        area.Append(rows.hint)
+
+        protocols.OnSelected(fn(name String) void capture(rows) { rows.protocolChosen(name) })
+        rows.place.OnChanged(fn() void capture(rows) { rows.validate() })
+        rows.place.OnEntryActivated(fn() void capture(rows) {
+            if rows.wanted().IsNone() return
+            sinty.AnswerConfirmDialog(rows.dialog.Dialog.Window, .Primary)
+            rows.dialog.CloseDialog()
+        })
+        rows.validate()
+        dialog.OnResponse(fn(answer sinty.ConfirmResponse) void capture(self, rows, item, fresh) {
+            if answer != .Primary return
+            const place = rows.wanted() else { return }
+            self.saveEdited(rows, item, place)
+            if fresh { self.connect(item, true) }
+        })
+        dialog.Present()
+        discard rows.place.GrabFocus()
+    }
+
+    fn saveEdited(self, rows editRows, item connection, place address) void {
+        const name = cells.Strip(rows.name.Text())
+        const user = cells.Strip(rows.user.Text())
+        const domain = if place.protocol == "rdp" { cells.Strip(rows.domain.Text()) } else { "" }
+        const only = rows.viewOnly.Active()
+        const resize = rows.resize.Active()
+        item.change(fn(&data connectionData) void capture(place, name, user, domain, only, resize) {
+            const moved = place.host != data.host || place.port != data.port || place.protocol != data.protocol
+            data.protocol = text.Copy(place.protocol)
+            data.host = text.Copy(place.host)
+            data.port = place.port
+            if moved { data.fingerprint = "" }
+            data.name = text.Copy(name)
+            data.username = text.Copy(user)
+            data.domain = text.Copy(domain)
+            data.viewOnly = only
+            data.resizeRemote = resize
+        })
+        self.kept.put(item)
+    }
+}

@@ -1,0 +1,5 @@
+package main
+
+import sinty.i18n as i18n
+
+fn tr(message String) String { i18n.TrIn("singularity-connections", message) }
