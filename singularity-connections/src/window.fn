@@ -125,6 +125,7 @@ struct connectionsWindow {
     }
 
     fn rebuild(self) void {
+        sit.ReleaseChildren(self.grid)
         self.grid.RemoveAll()
         const shown = self.kept.sorted()
         self.cell.Edit(fn(&data windowData) void capture(shown) { data.shown = shown.Clone() })

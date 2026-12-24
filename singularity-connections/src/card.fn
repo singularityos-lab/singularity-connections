@@ -28,6 +28,7 @@ fn newThumbnail(path String, thumbWidth i32, thumbHeight i32) sit.CustomWidget {
         const shownHeight = tall * scale
         snapshot.AppendScaledTexture(texture, .Best, (across - shownWidth) / 2.0, (down - shownHeight) / 2.0, shownWidth, shownHeight)
     })
+    discard widget.OnDestroy(fn() void capture(texture) { sit.ReleasePaintable(texture) })
     widget
 }
 
