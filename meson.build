@@ -70,6 +70,7 @@ if get_option('legacy_vala')
   test('address', test_address)
 elif foundation_binary == ''
   foundationc = find_program('foundationc')
+  run_command('foundation', 'package', 'prepare', meson.current_source_dir() / 'singularity-connections', check: true)
   custom_target('singularity-connections',
     output: 'singularity-connections',
     command: [foundationc, 'build', meson.current_source_dir() / 'singularity-connections',
