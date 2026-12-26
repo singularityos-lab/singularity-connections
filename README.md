@@ -2,9 +2,9 @@
 
 > [!IMPORTANT]
 > Report bugs and request features in the
-> [Singularity Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
+> [Sinty Desktop tracker](https://github.com/singularityos-lab/singularity-desktop/issues/new/choose).
 
-Connections for the [Singularity Desktop Environment](https://github.com/singularityos-lab): see and control other computers over VNC and RDP.
+Connections for the [Sinty Desktop Environment](https://github.com/singularityos-lab): see and control other computers over VNC and RDP.
 
 ## Requirements
 
