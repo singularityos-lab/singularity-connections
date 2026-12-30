@@ -1,0 +1,274 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: singularity-connections\n"
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#, c-format
+msgid "%s (Copy)"
+msgstr "%s (Copia)"
+
+#, c-format
+msgid "%s is not a supported connection file."
+msgstr "%s non è un file di connessione supportato."
+
+#, c-format
+msgid "%s, %s (%s)"
+msgstr "%s, %s (%s)"
+
+msgid "Address"
+msgstr "Indirizzo"
+
+msgid "Allow Control"
+msgstr "Consenti il controllo"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Close Window"
+msgstr "Chiudi finestra"
+
+msgid "Connect"
+msgstr "Connetti"
+
+#, c-format
+msgid "Connecting to %s"
+msgstr "Connessione a %s"
+
+msgid "Connection"
+msgstr "Connessione"
+
+msgid "Connection Files"
+msgstr "File di connessione"
+
+msgid "Connection Lost"
+msgstr "Connessione interrotta"
+
+msgid "Connections"
+msgstr "Connessioni"
+
+#, c-format
+msgid "Connects to %s on port %d."
+msgstr "Si collega a %s sulla porta %d."
+
+msgid "Control a computer over VNC or RDP."
+msgstr "Controlla un computer con VNC o RDP."
+
+msgid "Could Not Connect"
+msgstr "Impossibile connettersi"
+
+msgid "Could Not Open"
+msgstr "Impossibile aprire"
+
+msgid "Couldn't save the screenshot"
+msgstr "Impossibile salvare la schermata"
+
+msgid "Couldn't start the remote desktop connection."
+msgstr "Impossibile avviare la connessione al desktop remoto."
+
+msgid "Couldn't verify the remote computer's identity."
+msgstr "Impossibile verificare l'identità del computer remoto."
+
+msgid "Delete"
+msgstr "Elimina"
+
+#, c-format
+msgid "Delete %s?"
+msgstr "Eliminare %s?"
+
+msgid "Deletes the connection and its saved password."
+msgstr "Elimina la connessione e la sua password salvata."
+
+msgid "Disconnect"
+msgstr "Disconnetti"
+
+msgid "Domain"
+msgstr "Dominio"
+
+msgid "Duplicate"
+msgstr "Duplica"
+
+msgid "Edit"
+msgstr "Modifica"
+
+msgid "Edit Connection"
+msgstr "Modifica connessione"
+
+msgid "Enter the address of a computer"
+msgstr "Inserisci l'indirizzo di un computer"
+
+msgid "Enter the password for the remote computer."
+msgstr "Inserisci la password del computer remoto."
+
+msgid "Enter the user name and password for the remote computer."
+msgstr "Inserisci il nome utente e la password del computer remoto."
+
+msgid "File"
+msgstr "File"
+
+msgid "Find"
+msgstr "Trova"
+
+msgid "First connection to this computer. Check that the fingerprint matches the one on the remote computer."
+msgstr "Prima connessione a questo computer. Controlla che l'impronta corrisponda a quella sul computer remoto."
+
+msgid "Fit to Window"
+msgstr "Adatta alla finestra"
+
+msgid "For example 192.168.1.20, server:1 or vnc://server:5901"
+msgstr "Per esempio 192.168.1.20, server:1 o vnc://server:5901"
+
+msgid "For example office-pc, 10.0.0.5 or rdp://server:3389"
+msgstr "Per esempio office-pc, 10.0.0.5 o rdp://server:3389"
+
+msgid "Fullscreen"
+msgstr "Schermo intero"
+
+msgid "Invalid address."
+msgstr "Indirizzo non valido."
+
+msgid "Leave Fullscreen"
+msgstr "Esci da schermo intero"
+
+msgid "Match Window Size"
+msgstr "Adatta alla finestra"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "New Connection"
+msgstr "Nuova connessione"
+
+msgid "New Connection…"
+msgstr "Nuova connessione…"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Only for servers that ask for one"
+msgstr "Solo per i server che ne chiedono uno"
+
+msgid "Open Connection File…"
+msgstr "Apri file di connessione…"
+
+msgid "Open a Connection File"
+msgstr "Apri un file di connessione"
+
+msgid "Password"
+msgstr "Password"
+
+msgid "Print Screen"
+msgstr "Stamp"
+
+msgid "Quit"
+msgstr "Esci"
+
+msgid "Remember Password"
+msgstr "Ricorda password"
+
+#, c-format
+msgid "Remote desktop password for %s"
+msgstr "Password del desktop remoto per %s"
+
+msgid "Resize the remote desktop to the window"
+msgstr "Ridimensiona il desktop remoto alla finestra"
+
+msgid "Save"
+msgstr "Salva"
+
+#, c-format
+msgid "Screenshot saved in %s"
+msgstr "Schermata salvata in %s"
+
+msgid "Search Connections"
+msgstr "Cerca connessioni"
+
+msgid "Send Ctrl+Alt+Backspace"
+msgstr "Invia Ctrl+Alt+Backspace"
+
+msgid "Send Ctrl+Alt+Del"
+msgstr "Invia Ctrl+Alt+Canc"
+
+msgid "Send Keys"
+msgstr "Invia tasti"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Show at Original Size"
+msgstr "Mostra a dimensioni originali"
+
+msgid "Sign In"
+msgstr "Accedi"
+
+#, c-format
+msgid "Sign In to %s"
+msgstr "Accedi a %s"
+
+msgid "Super"
+msgstr "Super"
+
+msgid "Take a Screenshot"
+msgstr "Cattura una schermata"
+
+#, c-format
+msgid "The Identity of %s Has Changed"
+msgstr "L'identità di %s è cambiata"
+
+msgid "The connection to the remote computer was lost."
+msgstr "La connessione al computer remoto si è interrotta."
+
+msgid "The remote computer's certificate changed since the last connection. Continue only if you know why."
+msgstr "Il certificato del computer remoto è cambiato dall'ultima connessione. Continua solo se sai perché."
+
+msgid "This build of Connections has no Remote Desktop support."
+msgstr "Questa versione di Connessioni non supporta il desktop remoto."
+
+#, c-format
+msgid "Trust %s?"
+msgstr "Autorizzare %s?"
+
+msgid "Trust and Connect"
+msgstr "Considera attendibile e connetti"
+
+msgid "Try Again"
+msgstr "Riprova"
+
+msgid "Use a .rdp or .vnc file"
+msgstr "Usa un file .rdp o .vnc"
+
+msgid "User Name"
+msgstr "Nome utente"
+
+msgid "View"
+msgstr "Visualizza"
+
+msgid "View Only"
+msgstr "Sola visione"
+
+msgid "View only"
+msgstr "Sola visione"
+
+msgid "Waiting for Confirmation"
+msgstr "In attesa di conferma"
+
+msgid "Waiting for Sign In"
+msgstr "In attesa dell'accesso"
+
+msgid "Watch without controlling the computer"
+msgstr "Guarda senza controllare il computer"
+
+msgid "Wrong Password"
+msgstr "Password errata"
+
+msgid "Wrong user name or password."
+msgstr "Nome utente o password errati."
+
+msgid "You can control the computer"
+msgstr "Puoi controllare il computer"

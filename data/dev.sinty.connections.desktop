@@ -1,6 +1,10 @@
 [Desktop Entry]
 Name=Connections
+Name[es]=Conexiones
+Name[it]=Connessioni
 Comment=See and control other computers over VNC and RDP
+Comment[es]=Mira y controla otros equipos por VNC y RDP
+Comment[it]=Guarda e controlla altri computer con VNC e RDP
 Exec=singularity-connections %U
 Icon=dev.sinty.connections
 Terminal=false
@@ -8,10 +12,14 @@ Type=Application
 Categories=Network;RemoteAccess;
 X-Sinty-FormFactors=desktop;tablet;phone
 Keywords=remote;desktop;vnc;rdp;screen;control;
+Keywords[es]=remoto;escritorio;vnc;rdp;pantalla;control;
+Keywords[it]=remoto;desktop;vnc;rdp;schermo;controllo;
 MimeType=x-scheme-handler/vnc;x-scheme-handler/rdp;application/x-rdp;application/x-vnc;
 StartupWMClass=dev.sinty.connections
 Actions=new-connection;
 
 [Desktop Action new-connection]
 Name=New Connection
+Name[es]=Conexión nueva
+Name[it]=Nuova connessione
 Exec=singularity-connections --new-connection
